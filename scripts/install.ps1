@@ -14,18 +14,18 @@
   stray em dash breaks the parser.
 
 .PARAMETER LanHosts
-  Comma-separated hosts that should egress via the ISP instead of the tunnel. Suffix matches:
-  ".ir" covers every .ir host, "hoosha.com" also covers api.hoosha.com. Everything not listed
-  takes the tunnel.
+  EXTRA comma-separated hosts to route via the ISP, on top of the shipped lan-hosts.txt and
+  your own ~/.lan-direct-hosts. Usually you want neither this nor a rebuild - just add lines
+  to ~/.lan-direct-hosts, which takes effect on the next browser launch.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -LanHosts ".ir,hoosha.com,neshan.org"
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -LanHosts "internal.corp"
 #>
 [CmdletBinding()]
 param(
-    [string]$LanHosts = '.ir',
+    [string]$LanHosts = '',
     [string]$Name     = 'playwright-split',
     [int]$Port        = 8899,
     [switch]$SkipVerify
@@ -43,10 +43,20 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'node is not 
 # node wants forward slashes here; backslashes survive but read badly in the stored config.
 $browserArg = ($browser -replace '\\', '/')
 
+$shippedFile = Join-Path $root 'lan-hosts.txt'
+$userFile    = Join-Path $HOME '.lan-direct-hosts'
+$countRules  = {
+    param($f)
+    if (-not (Test-Path $f)) { return 0 }
+    @(Get-Content $f | ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_ }).Count
+}
+
 Write-Host ""
 Write-Host "lan-direct" -ForegroundColor Cyan
-Write-Host "  repo      : $root"
-Write-Host "  lan-hosts : $LanHosts"
+Write-Host "  repo       : $root"
+Write-Host "  isp routing: $(& $countRules $shippedFile) shipped rules (lan-hosts.txt)"
+Write-Host "               $(& $countRules $userFile) of your own ($userFile)"
+if ($LanHosts) { Write-Host "               plus -LanHosts: $LanHosts" }
 Write-Host ""
 
 # --- Is the skill actually discoverable from here? ---------------------------------
@@ -83,10 +93,8 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
     try { & claude mcp remove $Name -s user 2>&1 | Out-Null } catch { }
     # Splat as an array: writing `--` inline gets swallowed by PowerShell's parameter binder,
     # and claude then reads --lan-hosts as one of its own options.
-    $mcpArgs = @(
-        'mcp', 'add', $Name, '--scope', 'user', '--',
-        'node', $browserArg, '--lan-hosts', $LanHosts, '--port', "$Port"
-    )
+    $mcpArgs = @('mcp', 'add', $Name, '--scope', 'user', '--', 'node', $browserArg, '--port', "$Port")
+    if ($LanHosts) { $mcpArgs += @('--lan-hosts', $LanHosts) }
     & claude @mcpArgs
     if ($LASTEXITCODE -eq 0) {
         Write-Host "registered MCP '$Name' with Claude Code" -ForegroundColor Green
@@ -104,7 +112,15 @@ Write-Host "For Codex, add this to ~/.codex/config.toml:" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "  [mcp_servers.$Name]"
 Write-Host "  command = `"node`""
-Write-Host "  args = [`"$browserArg`", `"--lan-hosts`", `"$LanHosts`", `"--port`", `"$Port`"]"
+if ($LanHosts) {
+    Write-Host "  args = [`"$browserArg`", `"--port`", `"$Port`", `"--lan-hosts`", `"$LanHosts`"]"
+} else {
+    Write-Host "  args = [`"$browserArg`", `"--port`", `"$Port`"]"
+}
+Write-Host ""
+Write-Host "To route more hosts via your ISP, add them one per line to:" -ForegroundColor Cyan
+Write-Host "  $userFile"
+Write-Host "No reinstall needed - it is read each time the browser starts."
 Write-Host ""
 Write-Host "Restart the agent to pick up the new server." -ForegroundColor Cyan
 Write-Host ""

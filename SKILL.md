@@ -170,8 +170,17 @@ browser can never come up without one.
 It ships with this skill - `scripts/install.ps1` registers it:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File <skill-dir>\scripts\install.ps1 -LanHosts ".ir"
+powershell -NoProfile -ExecutionPolicy Bypass -File <skill-dir>\scripts\install.ps1
 ```
+
+**Which hosts use the ISP** comes from three merged sources, so this is almost never a
+reinstall: `lan-hosts.txt` in the skill directory (shipped defaults, replaced on `git pull`),
+`~/.lan-direct-hosts` (the user's own, never overwritten), and `--lan-hosts a,b` at launch.
+One rule per line, `#` comments allowed, suffix matching.
+
+When a user wants another host routed via the ISP, append a line to `~/.lan-direct-hosts` and
+tell them to restart the browser - do not edit `lan-hosts.txt`, which the next update will
+overwrite.
 
 If the user asks to register it by hand, note that `--` must survive PowerShell's parameter
 binder - splat the arguments as an array, or run it from bash:

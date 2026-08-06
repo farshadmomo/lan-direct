@@ -17,6 +17,8 @@
  * stdout belongs to JSON-RPC. Everything this wrapper or the proxy says goes to stderr.
  */
 import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +34,31 @@ const flag = (name, fallback) => {
 };
 
 const PORT = Number(flag('port', '8899'));
-const LAN_HOSTS = flag('lan-hosts', '');
+
+/**
+ * Host rules come from three places, merged:
+ *   1. lan-hosts.txt next to the repo  - the shipped defaults, replaced by `git pull`
+ *   2. ~/.lan-direct-hosts             - yours, never touched by updates
+ *   3. --lan-hosts a,b,c               - ad-hoc extras for one launch
+ * One rule per line in the files; # comments and blank lines ignored.
+ */
+const USER_HOSTS = path.join(os.homedir(), '.lan-direct-hosts');
+
+const readRules = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/#.*$/, '').trim().toLowerCase())
+      .filter(Boolean);
+  } catch {
+    return []; // absent is normal - the user file usually doesn't exist
+  }
+};
+
+const shipped = readRules(path.join(path.dirname(HERE), 'lan-hosts.txt'));
+const mine = readRules(USER_HOSTS);
+const extra = flag('lan-hosts', '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const LAN_HOSTS = [...new Set([...shipped, ...mine, ...extra])].join(',');
 
 const listening = (port) =>
   new Promise((res) => {
@@ -73,7 +99,12 @@ async function ensureProxy() {
 
   for (let i = 0; i < 40; i++) {
     if (await listening(PORT)) {
-      say(`proxy up on 127.0.0.1:${PORT}${LAN_HOSTS ? ` (lan-hosts: ${LAN_HOSTS})` : ''}`);
+      say(`proxy up on 127.0.0.1:${PORT}`);
+      say(
+        `isp routing: ${shipped.length} shipped + ${mine.length} yours + ${extra.length} cli ` +
+          `= ${LAN_HOSTS ? LAN_HOSTS.split(',').length : 0} rules`,
+      );
+      if (!mine.length) say(`add your own hosts (one per line) in ${USER_HOSTS}`);
       return;
     }
     await new Promise((r) => setTimeout(r, 100));

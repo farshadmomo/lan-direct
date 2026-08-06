@@ -71,6 +71,7 @@ It skips loopback destinations on purpose: a socket sourced from the LAN IP cann
 | File | Purpose |
 |---|---|
 | `SKILL.md` | The skill: workflow, per-stack recipes, troubleshooting |
+| `lan-hosts.txt` | Hosts routed via the ISP. Yours go in `~/.lan-direct-hosts` |
 | `scripts/install.ps1` | Registers the browser MCP against this checkout. Safe to re-run |
 | `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
@@ -96,31 +97,58 @@ New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
 ```
 
-**2. Register the browser MCP**, listing the hosts that must egress via your ISP:
+**2. Register the browser MCP:**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass `
-  -File "$HOME\.claude\skills\lan-direct\scripts\install.ps1" -LanHosts ".ir,example.com"
+  -File "$HOME\.claude\skills\lan-direct\scripts\install.ps1"
 ```
 
 The installer verifies the bypass actually works, registers the server against this checkout,
-and prints the equivalent `~/.codex/config.toml` block for Codex. Re-run it any time to change
-`-LanHosts`; it replaces the existing entry rather than duplicating it.
+and prints the equivalent `~/.codex/config.toml` block for Codex. Safe to re-run — it replaces
+the existing entry rather than duplicating it.
 
 **Restart the agent.** Then `/lan-direct` in Claude Code, or in either agent just describe the
 problem — the `description` frontmatter is the trigger, firing on phrasings like "test this
 while my VPN is on" or "the API rejects the VPN IP".
 
-To update: `git -C <that directory> pull`. Re-run the installer only if you want to change the
-host list.
+To update: `git -C <that directory> pull`. No reinstall needed.
 
-### Choosing `-LanHosts`
+## Which hosts go via the ISP
 
-Suffix matches. `.ir` covers every `.ir` host; `hoosha.com` also covers `api.hoosha.com`.
-**Anything not listed takes the tunnel** — so list the domestic hosts, not the foreign ones.
+Rules live in [`lan-hosts.txt`](lan-hosts.txt) and are **suffix matches**:
 
-Getting it wrong fails in a way that looks like the site being down, so the proxy prints the
-route it chose for every connection. Check that before blaming the site.
+```
+.ir             every .ir host
+digikala.com    also seller.digikala.com, api.digikala.com, ...
+```
+
+**Anything not matched takes the tunnel.** List domestic hosts only — adding a foreign one
+sends it out through an ISP that may filter it.
+
+The shipped list covers `.ir` wholesale plus the Iranian services that live on other TLDs:
+payment (zarinpal, payping, nextpay), SMS/OTP (kavenegar, melipayamak, farazsms, ippanel),
+hosting (parspack, hostiran, mizbanfa), maps (neshan), commerce (digikala, torob, basalam),
+education and jobs (quera, faradars, maktabkhooneh, 7learn, irantalent), AI (hoosha, gapgpt),
+and the analytics domains those sites embed (najva, yektanet). Every one was checked: all are
+unreachable over the tunnel and respond over the ISP.
+
+### Adding your own
+
+Put them in **`~/.lan-direct-hosts`**, one per line, same format:
+
+```
+# my own
+aparat.com
+internal.corp
+```
+
+That file is never touched by `git pull`, and is read each time the browser starts — no
+reinstall, no restart of anything but the browser. Rules from all three sources merge:
+shipped file, your file, and any `--lan-hosts a,b` passed at launch.
+
+Getting a rule wrong fails in a way that looks like the site being down, so the proxy prints
+the route it chose for every connection. Check that before blaming the site.
 
 <details>
 <summary>Using both agents from a single clone</summary>
