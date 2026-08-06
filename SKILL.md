@@ -167,14 +167,23 @@ Chromium has no source-binding flag, so a browser reaches the ISP only through t
 Use `lan-browser.mjs`: it is a Playwright MCP server that starts and owns its proxy, so the
 browser can never come up without one.
 
-```bash
-claude mcp add playwright-split --scope user -- \
-  node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir,hoosha.com,neshan.org"
+It ships with this skill - `scripts/install.ps1` registers it:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <skill-dir>\scripts\install.ps1 -LanHosts ".ir"
 ```
 
-It detects the LAN IP, refuses to start if `lan-detect.ps1` says the bypass is broken, reuses
-an existing proxy if one is already listening, and shuts down what it started when the MCP
-exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
+If the user asks to register it by hand, note that `--` must survive PowerShell's parameter
+binder - splat the arguments as an array, or run it from bash:
+
+```bash
+claude mcp add playwright-split --scope user -- \
+  node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir"
+```
+
+The server detects the LAN IP, refuses to start if `lan-detect.ps1` says the bypass is broken,
+reuses an existing proxy if one is already listening, and shuts down what it started when the
+MCP exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
 
 **Mixed browsing works in one browser.** `--lan-hosts` makes the proxy decide per host:
 matching hosts egress via the ISP, everything else is left unbound and takes the tunnel. So

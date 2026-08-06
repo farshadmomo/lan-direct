@@ -1,14 +1,27 @@
 # lan-direct
 
-A coding-agent skill for people who run a full-tunnel VPN. Works with **Claude Code** and
-**Codex** — both discover it natively, from the same `SKILL.md`.
+**A skill and a browser MCP** for coding agents behind a full-tunnel VPN. Works with
+**Claude Code** and **Codex**.
 
 You keep the VPN on because your agent needs it to reach its API. But the app you're testing
 makes outbound calls to services that reject the VPN's foreign exit IP — a domestic API, a
 payment or SMS gateway, a bank endpoint. Disconnecting isn't an option: it cuts the agent off.
 
-This skill gives **the app under test** an ISP-direct egress path while **the agent's own
+lan-direct gives **the app under test** an ISP-direct egress path while **the agent's own
 connection stays on the tunnel**.
+
+## What's in the box
+
+Two halves, installed together:
+
+| | What it does |
+|---|---|
+| **The skill** (`SKILL.md`) | Teaches the agent the whole workflow — detect, verify, pick a mechanism per stack, tear down. Discovered automatically by scanning for `SKILL.md`. |
+| **The browser MCP** (`lan-browser.mjs`) | A Playwright MCP server that starts and owns its own proxy, and routes **per host**: domestic sites via the ISP, everything else via the tunnel, in one browser session. |
+
+The MCP is what makes browsing work at all — Chromium has no source-binding flag, so a browser
+can only reach the ISP through a proxy. Without it the skill covers backends and CLIs but not
+pages.
 
 ## How it works
 
@@ -58,38 +71,56 @@ It skips loopback destinations on purpose: a socket sourced from the LAN IP cann
 | File | Purpose |
 |---|---|
 | `SKILL.md` | The skill: workflow, per-stack recipes, troubleshooting |
+| `scripts/install.ps1` | Registers the browser MCP against this checkout. Safe to re-run |
 | `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
 | `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
-| `scripts/lan-browser.mjs` | Playwright MCP server that starts and owns its own proxy |
+| `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
 
 Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies.
 
 ## Install
 
-One command. Both agents discover skills by scanning a directory and reading `SKILL.md`
-frontmatter — they just scan different directories, so the only difference is where you clone.
+Two steps: clone for the skill, run the installer for the MCP. No admin, no symlinks, no
+renaming.
 
-**Claude Code** — scans `~/.claude/skills/`:
+**1. Clone into your agent's skills directory.** Both agents discover skills by scanning a
+directory for `SKILL.md` — they just scan different ones.
 
 ```powershell
+# Claude Code
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
-```
 
-**Codex** — scans `~/.agents/skills/`:
-
-```powershell
+# Codex
 New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
 ```
 
-No admin, no symlink, no renaming either way. Restart the agent and it's discovered.
+**2. Register the browser MCP**, listing the hosts that must egress via your ISP:
 
-Then in Claude Code `/lan-direct`, or in either agent just describe the problem — the
-`description` frontmatter is the trigger, and it fires on phrasings like "test this while my
-VPN is on" or "the API rejects the VPN IP".
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File "$HOME\.claude\skills\lan-direct\scripts\install.ps1" -LanHosts ".ir,example.com"
+```
 
-To update: `git -C <that directory> pull`.
+The installer verifies the bypass actually works, registers the server against this checkout,
+and prints the equivalent `~/.codex/config.toml` block for Codex. Re-run it any time to change
+`-LanHosts`; it replaces the existing entry rather than duplicating it.
+
+**Restart the agent.** Then `/lan-direct` in Claude Code, or in either agent just describe the
+problem — the `description` frontmatter is the trigger, firing on phrasings like "test this
+while my VPN is on" or "the API rejects the VPN IP".
+
+To update: `git -C <that directory> pull`. Re-run the installer only if you want to change the
+host list.
+
+### Choosing `-LanHosts`
+
+Suffix matches. `.ir` covers every `.ir` host; `hoosha.com` also covers `api.hoosha.com`.
+**Anything not listed takes the tunnel** — so list the domestic hosts, not the foreign ones.
+
+Getting it wrong fails in a way that looks like the site being down, so the proxy prints the
+route it chose for every connection. Check that before blaming the site.
 
 <details>
 <summary>Using both agents from a single clone</summary>
@@ -196,9 +227,28 @@ Neither path is a superset of the other. Measured on an Iranian ISP behind a for
 That last row is why the agent must never be moved off the tunnel — do it and the agent stops
 working entirely.
 
-`lan-browser.mjs` handles the mix in one browser. `--lan-hosts` routes matching hosts via the
-ISP and leaves everything else on the tunnel, so a single session can open a domestic site and
-a globally-filtered one back to back. Every proxy log line names the route it chose:
+The browser MCP handles the mix in one session. Chrome is told to send *everything* to the
+proxy and makes no routing decision itself; the proxy reads the hostname out of each `CONNECT`
+(visible in plaintext, before TLS) and decides:
+
+```js
+useBind(host) ? net.connect({ host, port, localAddress })   // ISP
+              : net.connect({ host, port })                  // tunnel
+```
+
+There is no "use the VPN" code path. Binding is the only action taken — skip it and the OS
+routing table applies, which the tunnel owns. LAN is opt-in; the tunnel is what happens
+otherwise.
+
+It is per connection, not per session. Two `fetch` calls from the *same page* can take
+different physical routes — measured, on one page in one tab:
+
+| Request | Egress |
+|---|---|
+| `api.hoosha.com` (listed) | ISP |
+| `api.ipify.org` (not listed) | VPN |
+
+Every proxy log line names the route it chose:
 
 ```
 CONNECT  lan  hoosha.com:443
@@ -227,6 +277,10 @@ foreign IPs outright:
 | Neshan reverse geocode | no response | 200, correct address |
 | Neshan routing / geocoding | no response | 200 |
 | Next.js `/api/reverse`, `/api/chat` | — | 200, live data through the full stack |
+
+The browser MCP was tested the same way: a domestic AI platform and YouTube opened
+back to back in one session, the domestic site's own CDN reporting the ISP address and
+country `IR` while YouTube rendered its German-locale shell over the tunnel.
 
 The agent's own connection stayed on the tunnel throughout.
 
