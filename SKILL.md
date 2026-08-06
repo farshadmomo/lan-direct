@@ -163,27 +163,38 @@ No proxy needed when the tool can bind its own socket:
 
 ### Browser / Playwright MCP
 
-Chromium has no source-binding flag, so a browser can only reach the ISP through the proxy.
-`@playwright/mcp` accepts `--proxy-server` directly:
+Chromium has no source-binding flag, so a browser reaches the ISP only through the proxy.
+Use `lan-browser.mjs`: it is a Playwright MCP server that starts and owns its proxy, so the
+browser can never come up without one.
 
 ```bash
-npx @playwright/mcp@latest --proxy-server=http://127.0.0.1:8899 --isolated
+claude mcp add playwright-split --scope user -- \
+  node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir,hoosha.com,neshan.org"
 ```
 
-**Register it as a second MCP server, don't add the flag to the existing one.** Chrome's
-proxy setting is all-or-nothing, and the ISP path is not universally better: plenty of foreign
-services block the ISP's country and are reachable only over the tunnel. Keep the default
-browser on the VPN and use the LAN one only for hosts that need it.
+It detects the LAN IP, refuses to start if `lan-detect.ps1` says the bypass is broken, reuses
+an existing proxy if one is already listening, and shuts down what it started when the MCP
+exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
 
-```bash
-claude mcp add playwright-lan --scope user -- \
-  npx @playwright/mcp@latest --proxy-server=http://127.0.0.1:8899 --isolated
+**Mixed browsing works in one browser.** `--lan-hosts` makes the proxy decide per host:
+matching hosts egress via the ISP, everything else is left unbound and takes the tunnel. So
+"check hoosha and youtube" needs no tool switching - hoosha goes out via the ISP, youtube via
+the VPN, same session. The proxy log shows the decision on every line:
+
+```
+CONNECT  lan  hoosha.com:443
+CONNECT  vpn  youtube.com:443
 ```
 
-`--isolated` keeps the profile in memory so the two browser servers don't fight over the same
-user-data directory. Swap it for `--user-data-dir=<path>` if you need logins to persist.
+Keep the list accurate: a domestic host missing from it gets the tunnel and fails with an
+empty reply, and a foreign host wrongly added to it gets the ISP and may be filtered. When a
+site fails in a way that looks like a dead connection, check which route the log picked
+before assuming the site is down.
 
-`lan-proxy.mjs` must be running before the browser navigates, or every page fails.
+Why an explicit list rather than auto-detection: connecting to a blocked host *through* the
+tunnel succeeds at the TCP level (measured: `connect@14ms`) and only dies ~860ms later, after
+the proxy has already answered `200 Connection Established`. Falling back would mean
+buffering and replaying the TLS handshake and paying that delay on every domestic request.
 
 **Playwright routes loopback through the proxy.** Chrome normally bypasses localhost, but
 Playwright overrides that when a proxy is set, so `http://127.0.0.1:3000` arrives at

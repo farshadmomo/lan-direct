@@ -60,7 +60,8 @@ It skips loopback destinations on purpose: a socket sourced from the LAN IP cann
 | `SKILL.md` | The skill: workflow, per-stack recipes, troubleshooting |
 | `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
-| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, for everything that isn't Node |
+| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
+| `scripts/lan-browser.mjs` | Playwright MCP server that starts and owns its own proxy |
 
 Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies.
 
@@ -180,6 +181,29 @@ Then launch the backend with `HTTP_PROXY=http://127.0.0.1:8899`,
 
 See `SKILL.md` for stacks where `HTTP_PROXY` still isn't enough — notably PHP under Apache,
 where the service doesn't inherit your shell and libcurl never sees the variables.
+
+## Browsing both worlds at once
+
+Neither path is a superset of the other. Measured on an Iranian ISP behind a foreign tunnel:
+
+| | via VPN | via ISP |
+|---|---|---|
+| youtube, x, facebook, telegram, reddit | work | dead |
+| hoosha, neshan, avalai | dead | work |
+| github, google, npm | work | work |
+| **api.anthropic.com** | **works** | **403** |
+
+That last row is why the agent must never be moved off the tunnel — do it and the agent stops
+working entirely.
+
+`lan-browser.mjs` handles the mix in one browser. `--lan-hosts` routes matching hosts via the
+ISP and leaves everything else on the tunnel, so a single session can open a domestic site and
+a globally-filtered one back to back. Every proxy log line names the route it chose:
+
+```
+CONNECT  lan  hoosha.com:443
+CONNECT  vpn  youtube.com:443
+```
 
 ## Notes
 

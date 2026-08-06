@@ -72,12 +72,39 @@ const v4 = { localAddress: BIND, lookup, family: 4, autoSelectFamily: false };
 const isLoopback = (host) =>
   !host || host === 'localhost' || host === '::1' || /^127\./.test(host);
 
+/**
+ * Selective routing. With --lan-hosts, only matching hosts get bound to the LAN and
+ * everything else is left unbound, which means it takes the tunnel. That lets one browser
+ * reach domestic hosts and globally-filtered ones in the same session.
+ *
+ * Without the flag every non-loopback host is bound - the original behaviour, and the right
+ * one when the whole point is to make a backend look domestic.
+ *
+ * Rules are suffix matches: "hoosha.com" also matches api.hoosha.com, ".ir" matches any .ir.
+ * There is deliberately no auto-detection: connecting to a blocked host through the tunnel
+ * succeeds at the TCP level and only dies ~860ms later, so a fallback would have to buffer
+ * and replay the TLS handshake, and would pay that penalty on every domestic request.
+ */
+const LAN_HOSTS = (flag('lan-hosts') || '')
+  .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const SELECTIVE = LAN_HOSTS.length > 0;
+
+const matchesLan = (host) => {
+  const h = String(host).toLowerCase();
+  return LAN_HOSTS.some((rule) =>
+    rule.startsWith('.') ? h === rule.slice(1) || h.endsWith(rule) : h === rule || h.endsWith('.' + rule),
+  );
+};
+
+const useBind = (host) => !isLoopback(host) && (!SELECTIVE || matchesLan(host));
+const routeOf = (host) => (isLoopback(host) ? 'local' : useBind(host) ? ' lan ' : ' vpn ');
+
 const dial = (host, port) =>
-  isLoopback(host) ? net.connect({ host, port }) : net.connect({ host, port, ...v4 });
+  useBind(host) ? net.connect({ host, port, ...v4 }) : net.connect({ host, port });
 
 const boundAgent = new http.Agent({ ...v4, keepAlive: true });
 const localAgent = new http.Agent({ keepAlive: true });
-const agentFor = (host) => (isLoopback(host) ? localAgent : boundAgent);
+const agentFor = (host) => (useBind(host) ? boundAgent : localAgent);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -91,7 +118,7 @@ function start(port) {
       res.writeHead(400).end('lan-direct: absolute URI required\n');
       return;
     }
-    log('HTTP    ', url.host);
+    log('HTTP   ', routeOf(url.hostname), url.host);
     const upstream = http.request(
       {
         protocol: 'http:',
@@ -121,7 +148,7 @@ function start(port) {
     const hasPort = cut > 0 && /^\d+$/.test(req.url.slice(cut + 1));
     const host = (hasPort ? req.url.slice(0, cut) : req.url).replace(/^\[|\]$/g, '');
     const port = hasPort ? Number(req.url.slice(cut + 1)) : 443;
-    log('CONNECT ', `${host}:${port}`);
+    log('CONNECT', routeOf(host), `${host}:${port}`);
 
     const upstream = dial(host, port);
     upstream.on('connect', () => {
