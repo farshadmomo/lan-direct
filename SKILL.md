@@ -1,11 +1,14 @@
 ---
 name: lan-direct
-description: "Use when testing or running an app while a VPN/proxy tunnel is up and the app's own outbound calls must leave via the real ISP connection instead of the tunnel - geo-locked or domestic APIs, payment/SMS gateways, bank endpoints, or any service that rejects the VPN's exit IP. Gives the app under test a LAN-direct egress path via per-socket binding and a local LAN-bound proxy, while Claude's own connection stays on the VPN. Triggers: test my app without VPN, bypass VPN for this request, split tunnel, API blocked from VPN IP, works without VPN but not with it, my payment gateway rejects the request, domestic API fails while VPN is on."
+description: "Use when testing or running an app while a VPN/proxy tunnel is up and the app's own outbound calls must leave via the real ISP connection instead of the tunnel - geo-locked or domestic APIs, payment/SMS gateways, bank endpoints, or any service that rejects the VPN's exit IP. Gives the app under test a LAN-direct egress path via per-socket binding and a local LAN-bound proxy, while the agent's own connection stays on the VPN. Triggers: test my app without VPN, bypass VPN for this request, split tunnel, API blocked from VPN IP, works without VPN but not with it, my payment gateway rejects the request, domestic API fails while VPN is on."
 ---
 
 # lan-direct
 
-Route **the app's** traffic out through the ISP while **Claude** stays on the VPN.
+Route **the app's** traffic out through the ISP while **you, the agent** stay on the VPN.
+
+Works in Claude Code and Codex alike - the mechanism is per-socket binding, which has nothing
+to do with the harness.
 
 ## The invariant
 
@@ -15,7 +18,7 @@ configuration. Only ever:
 - set environment variables scoped to a **child process**, or
 - pass **per-tool source-binding flags**.
 
-Both are per-socket and opt-in, so they cannot touch Claude's own connection. This is the
+Both are per-socket and opt-in, so they cannot touch your own connection. This is the
 whole point of the skill - if you reach for `route add`, you have broken it (see the
 **Escape hatch** section at the end).
 
@@ -120,8 +123,9 @@ LAN_BIND=<lanIp> NODE_OPTIONS="--import file:///<skill-dir>/scripts/lan-bind.mjs
 ```
 
 `<skill-dir>` is this skill's own base directory **with forward slashes** - normally
-`C:/Users/<you>/.claude/skills/lan-direct`. `--import` needs an absolute `file://` URL on
-Windows; a bare Windows path with backslashes fails.
+`C:/Users/<you>/.claude/skills/lan-direct` under Claude Code, or
+`C:/Users/<you>/.agents/skills/lan-direct` under Codex. `--import` needs an absolute `file://`
+URL on Windows; a bare Windows path with backslashes fails.
 
 `NODE_OPTIONS` propagates to forked workers, so it covers Next.js and Vite dev servers.
 
@@ -181,6 +185,6 @@ route delete <targetIp>                                        # undo, always
 ```
 
 **This is global.** It pulls *every* process off the tunnel for that destination -
-including Claude, if Claude ever contacts the same host. Requires elevation, survives until
+including you, if you ever contact the same host. Requires elevation, survives until
 deleted, and is easy to forget about. Ask before using it, and delete it in the same
 session.

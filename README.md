@@ -1,12 +1,13 @@
 # lan-direct
 
-A Claude Code skill for people who run a full-tunnel VPN.
+A coding-agent skill for people who run a full-tunnel VPN. Works with **Claude Code** and
+**Codex** — both discover it natively, from the same `SKILL.md`.
 
-You keep the VPN on because Claude needs it. But the app you're testing makes outbound calls
-to services that reject the VPN's foreign exit IP — a domestic API, a payment or SMS gateway,
-a bank endpoint. Disconnecting isn't an option: it cuts Claude off.
+You keep the VPN on because your agent needs it to reach its API. But the app you're testing
+makes outbound calls to services that reject the VPN's foreign exit IP — a domestic API, a
+payment or SMS gateway, a bank endpoint. Disconnecting isn't an option: it cuts the agent off.
 
-This skill gives **the app under test** an ISP-direct egress path while **Claude's own
+This skill gives **the app under test** an ISP-direct egress path while **the agent's own
 connection stays on the tunnel**.
 
 ## How it works
@@ -21,10 +22,10 @@ $ curl -s --interface 192.168.1.20 https://api.ipify.org   # 198.51.100.42  (rea
 
 No admin rights, no routing-table edits, no VPN reconfiguration, nothing global. Because it's
 per-socket it is opt-in by construction — a process that doesn't ask for it *cannot* be
-affected. That's the property that keeps Claude on the tunnel.
+affected. That's the property that keeps the agent on the tunnel.
 
 This is deliberately not `route add`. A static route is global: it would pull every process
-off the tunnel for that destination, Claude included, and it needs admin.
+off the tunnel for that destination, the agent included, and it needs admin.
 
 A server process has no `--interface` flag, so there are two ways to give it one:
 
@@ -65,45 +66,77 @@ Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies
 
 ## Install
 
-One command — clone straight into your skills directory:
+One command. Both agents discover skills by scanning a directory and reading `SKILL.md`
+frontmatter — they just scan different directories, so the only difference is where you clone.
+
+**Claude Code** — scans `~/.claude/skills/`:
 
 ```powershell
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
 ```
 
-No admin, no symlink, no renaming. Restart Claude Code and it's there.
-
-Then `/lan-direct`, or just describe the problem — the description triggers on phrasings like
-"test this while my VPN is on" or "the API rejects the VPN IP".
-
-To update later:
+**Codex** — scans `~/.agents/skills/`:
 
 ```powershell
-git -C "$HOME\.claude\skills\lan-direct" pull
+New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
 ```
+
+No admin, no symlink, no renaming either way. Restart the agent and it's discovered.
+
+Then in Claude Code `/lan-direct`, or in either agent just describe the problem — the
+`description` frontmatter is the trigger, and it fires on phrasings like "test this while my
+VPN is on" or "the API rejects the VPN IP".
+
+To update: `git -C <that directory> pull`.
+
+<details>
+<summary>Using both agents from a single clone</summary>
+
+Clone once, then link the second location. On Windows a **junction** works without admin or
+Developer Mode, unlike a symlink:
+
+```powershell
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
+New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
+cmd /c mklink /J "$env:USERPROFILE\.agents\skills\lan-direct" "$env:USERPROFILE\.claude\skills\lan-direct"
+```
+
+macOS/Linux:
+
+```bash
+git clone https://github.com/farshadmomo/lan-direct.git ~/.claude/skills/lan-direct
+mkdir -p ~/.agents/skills
+ln -s ~/.claude/skills/lan-direct ~/.agents/skills/lan-direct
+```
+
+One `git pull` then updates both.
+
+</details>
 
 <details>
 <summary>Installing somewhere else (for editing the skill)</summary>
 
-Clone wherever you like and symlink it in. Creating a symlink on Windows needs an **elevated**
+Clone wherever you like and link it in. A junction needs no admin; a symlink needs an elevated
 shell or Developer Mode:
 
 ```powershell
 git clone https://github.com/farshadmomo/lan-direct.git "D:\projects\lan-direct"
-New-Item -ItemType SymbolicLink -Path "$HOME\.claude\skills\lan-direct" -Target "D:\projects\lan-direct"
+cmd /c mklink /J "$env:USERPROFILE\.claude\skills\lan-direct" "D:\projects\lan-direct"
 ```
 
-Either way the directory under `.claude\skills\` **must** be named `lan-direct` — discovery
-uses that directory name, and it has to match `name:` in `SKILL.md`.
+However you install it, the directory inside the skills folder **must** be named `lan-direct`
+— both agents discover by directory name, and it has to match `name:` in `SKILL.md`.
 
 </details>
 
 ## Manual use
 
-All paths below assume the one-command install above:
+All paths below use `$skill` for wherever you installed it:
 
 ```powershell
-$skill = "$HOME\.claude\skills\lan-direct"
+$skill = "$HOME\.claude\skills\lan-direct"    # Claude Code
+$skill = "$HOME\.agents\skills\lan-direct"    # Codex
 ```
 
 **1. Detect and verify.** Exits 0 only if the bypass actually works.
@@ -171,7 +204,7 @@ foreign IPs outright:
 | Neshan routing / geocoding | no response | 200 |
 | Next.js `/api/reverse`, `/api/chat` | — | 200, live data through the full stack |
 
-Claude's own connection stayed on the tunnel throughout.
+The agent's own connection stayed on the tunnel throughout.
 
 Adapter discovery is generic (`Get-NetAdapter -Physical`), so WireGuard, OpenVPN, WARP and
 similar should work — but `lan-detect.ps1` verifies empirically rather than assuming.
