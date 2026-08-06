@@ -25,3 +25,6 @@ npm-debug.log*
 
 # Runtime output
 *.log
+
+# Playwright MCP session output
+.playwright-mcp/

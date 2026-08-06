@@ -185,8 +185,12 @@ user-data directory. Swap it for `--user-data-dir=<path>` if you need logins to 
 
 `lan-proxy.mjs` must be running before the browser navigates, or every page fails.
 
-Do **not** pass `--proxy-bypass=<-loopback>`. That removes Chrome's built-in rule that
-localhost skips the proxy, which is exactly the rule you want when testing a local dev server.
+**Playwright routes loopback through the proxy.** Chrome normally bypasses localhost, but
+Playwright overrides that when a proxy is set, so `http://127.0.0.1:3000` arrives at
+`lan-proxy.mjs` rather than going direct. Verified in the proxy log. The proxy's loopback
+guard is what keeps local dev servers reachable - without it every one of those requests
+fails with `EADDRNOTAVAIL`. Don't add `--proxy-bypass=<-loopback>`; it changes nothing here
+and only confuses the picture.
 
 ## Troubleshooting
 
