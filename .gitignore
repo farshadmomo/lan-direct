@@ -1,6 +1,17 @@
-# Claude Code / plugin session state - conversation history, not source
+# Claude Code plugin state - session history and planning notes, not source.
+# .remember/ appeared here unprompted; the others land the same way if you run
+# those plugins in this repo.
 .remember/
+.planning/
+.impeccable/
+graphify-out/
 .claude/
+
+# Secrets. This repo has none and should never have any - cheap insurance,
+# since a public repo keeps whatever it is handed.
+.env
+.env.*
+!.env.example
 
 # OS / editor
 Thumbs.db
