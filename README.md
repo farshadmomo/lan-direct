@@ -140,3 +140,7 @@ similar should work — but `lan-detect.ps1` verifies empirically rather than as
 
 Not covered: macOS/Linux, and `lan-detect`'s "no tunnel" / "kill-switch detected" branches
 (both need the VPN in a different state than the test machine could produce).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
