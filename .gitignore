@@ -1,0 +1,16 @@
+# Claude Code / plugin session state - conversation history, not source
+.remember/
+.claude/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+
+# Node - this repo has no dependencies, but keep it safe
+node_modules/
+npm-debug.log*
+
+# Runtime output
+*.log
