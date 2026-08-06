@@ -62,8 +62,22 @@ const lookup = lanLookup(DNS_SERVER);
 // Pinned to IPv4: localAddress is an IPv4 address, so letting Node race an IPv6
 // connection alongside it just yields EINVAL.
 const v4 = { localAddress: BIND, lookup, family: 4, autoSelectFamily: false };
-const dial = (host, port) => net.connect({ host, port, ...v4 });
-const agent = new http.Agent({ ...v4, keepAlive: true });
+
+/**
+ * Never bind when dialling loopback: a socket sourced from the LAN IP cannot reach
+ * 127.0.0.1, so a local dev server or DB would die with EADDRNOTAVAIL. Browsers normally
+ * bypass the proxy for localhost, but that default can be overridden (Chrome's
+ * `--proxy-bypass=<-loopback>`), and other clients may route it here regardless.
+ */
+const isLoopback = (host) =>
+  !host || host === 'localhost' || host === '::1' || /^127\./.test(host);
+
+const dial = (host, port) =>
+  isLoopback(host) ? net.connect({ host, port }) : net.connect({ host, port, ...v4 });
+
+const boundAgent = new http.Agent({ ...v4, keepAlive: true });
+const localAgent = new http.Agent({ keepAlive: true });
+const agentFor = (host) => (isLoopback(host) ? localAgent : boundAgent);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -86,7 +100,7 @@ function start(port) {
         path: url.pathname + url.search,
         method: req.method,
         headers: req.headers,
-        agent,
+        agent: agentFor(url.hostname),
       },
       (up) => {
         res.writeHead(up.statusCode, up.headers);

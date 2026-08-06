@@ -159,7 +159,34 @@ No proxy needed when the tool can bind its own socket:
 | wget | `--bind-address=<lanIp>` |
 | npm | `--local-address=<lanIp>` |
 | ssh | `-b <lanIp>` |
-| Chromium / Playwright | no bind flag exists - use `--proxy-server=http://127.0.0.1:8899` |
+| Chromium / Playwright | no bind flag exists - use `--proxy-server=http://127.0.0.1:8899`, see below |
+
+### Browser / Playwright MCP
+
+Chromium has no source-binding flag, so a browser can only reach the ISP through the proxy.
+`@playwright/mcp` accepts `--proxy-server` directly:
+
+```bash
+npx @playwright/mcp@latest --proxy-server=http://127.0.0.1:8899 --isolated
+```
+
+**Register it as a second MCP server, don't add the flag to the existing one.** Chrome's
+proxy setting is all-or-nothing, and the ISP path is not universally better: plenty of foreign
+services block the ISP's country and are reachable only over the tunnel. Keep the default
+browser on the VPN and use the LAN one only for hosts that need it.
+
+```bash
+claude mcp add playwright-lan --scope user -- \
+  npx @playwright/mcp@latest --proxy-server=http://127.0.0.1:8899 --isolated
+```
+
+`--isolated` keeps the profile in memory so the two browser servers don't fight over the same
+user-data directory. Swap it for `--user-data-dir=<path>` if you need logins to persist.
+
+`lan-proxy.mjs` must be running before the browser navigates, or every page fails.
+
+Do **not** pass `--proxy-bypass=<-loopback>`. That removes Chrome's built-in rule that
+localhost skips the proxy, which is exactly the rule you want when testing a local dev server.
 
 ## Troubleshooting
 
