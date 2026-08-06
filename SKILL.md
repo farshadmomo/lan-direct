@@ -115,12 +115,15 @@ Skip the proxy entirely and use the preload, which binds every outbound socket i
 process:
 
 ```bash
-LAN_BIND=<lanIp> node --import "file:///<abs>/scripts/lan-bind.mjs" script.js
-LAN_BIND=<lanIp> NODE_OPTIONS="--import file:///<abs>/scripts/lan-bind.mjs" npm run dev
+LAN_BIND=<lanIp> node --import "file:///<skill-dir>/scripts/lan-bind.mjs" script.js
+LAN_BIND=<lanIp> NODE_OPTIONS="--import file:///<skill-dir>/scripts/lan-bind.mjs" npm run dev
 ```
 
-`--import` needs an **absolute file:// URL** on Windows. `NODE_OPTIONS` propagates to forked
-workers, so it covers Next.js and Vite dev servers.
+`<skill-dir>` is this skill's own base directory **with forward slashes** - normally
+`C:/Users/<you>/.claude/skills/lan-direct`. `--import` needs an absolute `file://` URL on
+Windows; a bare Windows path with backslashes fails.
+
+`NODE_OPTIONS` propagates to forked workers, so it covers Next.js and Vite dev servers.
 
 This reaches native `fetch`, the `openai` SDK, axios, node-fetch, got and plain
 `http`/`https` at once - no dependency, no proxy process, no `HTTP_PROXY` needed. It skips

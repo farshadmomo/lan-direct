@@ -65,43 +65,81 @@ Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies
 
 ## Install
 
-Symlink it into your skills directory:
+One command — clone straight into your skills directory:
 
 ```powershell
-New-Item -ItemType SymbolicLink -Path "$HOME\.claude\skills\lan-direct" -Target "<path-to-this-repo>"
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
 ```
 
-The link **must** be named `lan-direct` — skill discovery uses the installed directory name,
-which has to match `name:` in `SKILL.md`. This repo's own folder name is unrelated, so if you
-copy the folder instead of symlinking it, rename the copy to `lan-direct`.
+No admin, no symlink, no renaming. Restart Claude Code and it's there.
 
 Then `/lan-direct`, or just describe the problem — the description triggers on phrasings like
 "test this while my VPN is on" or "the API rejects the VPN IP".
 
-## Manual use
+To update later:
 
 ```powershell
-# 1. detect + verify. Exits 0 only if the bypass actually works.
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\lan-detect.ps1
+git -C "$HOME\.claude\skills\lan-direct" pull
+```
+
+<details>
+<summary>Installing somewhere else (for editing the skill)</summary>
+
+Clone wherever you like and symlink it in. Creating a symlink on Windows needs an **elevated**
+shell or Developer Mode:
+
+```powershell
+git clone https://github.com/farshadmomo/lan-direct.git "D:\projects\lan-direct"
+New-Item -ItemType SymbolicLink -Path "$HOME\.claude\skills\lan-direct" -Target "D:\projects\lan-direct"
+```
+
+Either way the directory under `.claude\skills\` **must** be named `lan-direct` — discovery
+uses that directory name, and it has to match `name:` in `SKILL.md`.
+
+</details>
+
+## Manual use
+
+All paths below assume the one-command install above:
+
+```powershell
+$skill = "$HOME\.claude\skills\lan-direct"
+```
+
+**1. Detect and verify.** Exits 0 only if the bypass actually works.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "$skill\scripts\lan-detect.ps1"
 ```
 
 Emits `lanIp`, `gateway`, `lanDns`, `subnet`, `tunnelActive`, `vpnAdapter`, `directEgress`,
 `lanEgress`, `fakeIpDns`, `bypassWorks`. It probes twice and compares, rather than assuming —
 and refuses to proceed if the bypass doesn't hold, so you never get a false pass.
 
-**Node backend:**
-
-```bash
-LAN_BIND=<lanIp> NODE_OPTIONS="--import file:///<abs>/scripts/lan-bind.mjs" npm run dev
-```
-
-`--import` needs an absolute `file://` URL on Windows.
-
-**Anything else:**
+**2a. Node backend.** Copy-paste as-is; only `lanIp` needs filling in:
 
 ```powershell
-node scripts\lan-proxy.mjs --bind <lanIp> --self-test    # run with the tunnel UP
-node scripts\lan-proxy.mjs --bind <lanIp> --port 8899
+$env:LAN_BIND     = "<lanIp>"
+$env:NODE_OPTIONS = "--import file:///$($skill -replace '\\','/')/scripts/lan-bind.mjs"
+npm run dev
+```
+
+Same thing from Git Bash, with the path written out:
+
+```bash
+LAN_BIND=<lanIp> \
+NODE_OPTIONS="--import file:///C:/Users/YOU/.claude/skills/lan-direct/scripts/lan-bind.mjs" \
+npm run dev
+```
+
+`--import` needs an absolute `file://` URL with forward slashes on Windows — a bare Windows
+path fails.
+
+**2b. Anything else.** Start the proxy:
+
+```powershell
+node "$skill\scripts\lan-proxy.mjs" --bind <lanIp> --self-test    # run with the tunnel UP
+node "$skill\scripts\lan-proxy.mjs" --bind <lanIp> --port 8899
 ```
 
 Then launch the backend with `HTTP_PROXY=http://127.0.0.1:8899`,
