@@ -1,6 +1,8 @@
 # lan-direct
 
 [![check](https://github.com/farshadmomo/lan-direct/actions/workflows/check.yml/badge.svg)](https://github.com/farshadmomo/lan-direct/actions/workflows/check.yml)
+[![npm](https://img.shields.io/npm/v/lan-direct)](https://www.npmjs.com/package/lan-direct)
+[![license](https://img.shields.io/npm/l/lan-direct)](LICENSE)
 
 **A skill and a browser MCP** for coding agents behind a full-tunnel VPN — Claude Code and Codex.
 
@@ -13,8 +15,29 @@ admin, no routing-table edits, no VPN reconfiguration. [How it works](#how-it-wo
 
 ## Install
 
-Requires Node, plus PowerShell on Windows or `bash` and `curl` on Linux/macOS. Two steps, no
+Requires Node ≥ 20.6, plus PowerShell on Windows or `bash` and `curl` on Linux/macOS. No
 admin, no symlinks, no renaming.
+
+### From npm
+
+```bash
+npm install -g lan-direct
+lan-direct install-skill                                             # or --codex
+claude mcp add playwright-split --scope user -- npx -y lan-direct browser
+```
+
+Then **restart the agent**. That's it — the same three lines on every platform.
+
+`npx -y lan-direct browser` is the better MCP command however you install: it survives the
+checkout moving, which an absolute path into a clone does not.
+
+### From a clone
+
+Prefer this if you want to edit the skill or track it — one `git pull` updates everything,
+where npm needs `npm update -g lan-direct && lan-direct install-skill` because `install-skill`
+**copies** files rather than linking them.
+
+Either way, your own host list at `~/.lan-direct-hosts` is never touched.
 
 **1. Clone into your agent's skills directory.** Both agents discover skills by scanning a
 directory for `SKILL.md` — they just scan different ones.
@@ -60,27 +83,6 @@ problem — the `description` frontmatter is the trigger, firing on phrasings li
 while my VPN is on" or "the API rejects the VPN IP".
 
 To update: `git -C <that directory> pull`. No reinstall needed.
-
-<details>
-<summary>Installing from npm instead</summary>
-
-```bash
-npm install -g lan-direct
-lan-direct install-skill            # or: lan-direct install-skill --codex
-claude mcp add playwright-split --scope user -- npx -y lan-direct browser
-```
-
-`npx -y lan-direct browser` is the better MCP command whichever way you install — it survives
-the checkout moving, which an absolute path does not.
-
-The tradeoff is the skill half: `install-skill` **copies** files into the skills directory, so
-updating means `npm update -g lan-direct && lan-direct install-skill` rather than one
-`git pull`. Clone if you want to edit the skill or track it; use npm if you just want it
-working.
-
-Your own host list at `~/.lan-direct-hosts` is never touched by either.
-
-</details>
 
 <details>
 <summary>Using both agents from a single clone</summary>
