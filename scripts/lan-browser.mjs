@@ -23,9 +23,15 @@ import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { readRules, parseRules } from './lan-route.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
+
+// Named in every log line so a bug report says which version produced it.
+const VERSION = JSON.parse(
+  fs.readFileSync(path.join(path.dirname(HERE), 'package.json'), 'utf8'),
+).version;
 const say = (...a) => console.error('[lan-browser]', ...a);
 
 const flag = (name, fallback) => {
@@ -47,20 +53,9 @@ const PORT = Number(flag('port', '8900'));
  */
 const USER_HOSTS = path.join(os.homedir(), '.lan-direct-hosts');
 
-const readRules = (file) => {
-  try {
-    return fs.readFileSync(file, 'utf8')
-      .split(/\r?\n/)
-      .map((l) => l.replace(/#.*$/, '').trim().toLowerCase())
-      .filter(Boolean);
-  } catch {
-    return []; // absent is normal - the user file usually doesn't exist
-  }
-};
-
 const shipped = readRules(path.join(path.dirname(HERE), 'lan-hosts.txt'));
 const mine = readRules(USER_HOSTS);
-const extra = flag('lan-hosts', '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const extra = parseRules(flag('lan-hosts', ''));
 const LAN_HOSTS = [...new Set([...shipped, ...mine, ...extra])].join(',');
 
 const listening = (port) =>
@@ -115,6 +110,8 @@ async function ensureProxy() {
   }
   throw new Error(`proxy did not come up on ${PORT} within 4s`);
 }
+
+say(`lan-direct ${VERSION} on ${process.platform}, node ${process.versions.node}`);
 
 try {
   await ensureProxy();

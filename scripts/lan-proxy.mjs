@@ -10,7 +10,8 @@
  *
  *   node lan-proxy.mjs --bind 192.168.1.20 [--port 8899] [--dns 192.168.1.1]
  *   node lan-proxy.mjs --bind 192.168.1.20 --self-test   (needs the tunnel up)
- *   node lan-proxy.mjs --check-rules                     (offline, no tunnel needed)
+ *
+ * The routing rules live in lan-route.mjs and are covered by `npm test`.
  */
 import net from 'node:net';
 import http from 'node:http';
@@ -18,6 +19,7 @@ import dns from 'node:dns';
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { parseRules, useBind as routeUseBind, routeOf as routeName } from './lan-route.mjs';
 
 const flag = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -28,12 +30,9 @@ const BIND = flag('bind');
 const PORT = Number(flag('port', '8899'));
 const DNS_SERVER = flag('dns');
 const SELF_TEST = process.argv.includes('--self-test');
-const CHECK_RULES = process.argv.includes('--check-rules');
 
-// --check-rules exercises the routing predicate only, so it needs no address to bind to.
-if (!CHECK_RULES && (!BIND || !net.isIPv4(BIND))) {
+if (!BIND || !net.isIPv4(BIND)) {
   console.error('usage: node lan-proxy.mjs --bind <lan-ipv4> [--port 8899] [--dns <ip>] [--self-test]');
-  console.error('       node lan-proxy.mjs --check-rules');
   console.error('       run lan-detect.ps1 (Windows) or lan-detect.sh (Linux/macOS) for the LAN IPv4.');
   process.exit(2);
 }
@@ -67,89 +66,12 @@ const lookup = lanLookup(DNS_SERVER);
 // connection alongside it just yields EINVAL.
 const v4 = { localAddress: BIND, lookup, family: 4, autoSelectFamily: false };
 
-/**
- * Never bind when dialling loopback: a socket sourced from the LAN IP cannot reach
- * 127.0.0.1, so a local dev server or DB would die with EADDRNOTAVAIL. Browsers normally
- * bypass the proxy for localhost, but that default can be overridden (Chrome's
- * `--proxy-bypass=<-loopback>`), and other clients may route it here regardless.
- */
-const isLoopback = (host) =>
-  !host || host === 'localhost' || host === '::1' || host === '0.0.0.0' || /^127\./.test(host);
+// Rules from --lan-hosts; empty means bind everything except loopback.
+const LAN_HOSTS = parseRules(flag('lan-hosts'));
 
-/**
- * Selective routing. With --lan-hosts, only matching hosts get bound to the LAN and
- * everything else is left unbound, which means it takes the tunnel. That lets one browser
- * reach domestic hosts and globally-filtered ones in the same session.
- *
- * Without the flag every non-loopback host is bound - the original behaviour, and the right
- * one when the whole point is to make a backend look domestic.
- *
- * Rules are suffix matches: "hoosha.com" also matches api.hoosha.com, ".ir" matches any .ir.
- * There is deliberately no auto-detection: connecting to a blocked host through the tunnel
- * succeeds at the TCP level and only dies ~860ms later, so a fallback would have to buffer
- * and replay the TLS handshake, and would pay that penalty on every domestic request.
- */
-const LAN_HOSTS = (flag('lan-hosts') || '')
-  .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-
-// Rules are taken as an argument rather than closed over so --check-rules can drive them.
-const matchesLan = (host, rules = LAN_HOSTS) => {
-  const h = String(host).toLowerCase();
-  return rules.some((rule) =>
-    rule.startsWith('.') ? h === rule.slice(1) || h.endsWith(rule) : h === rule || h.endsWith('.' + rule),
-  );
-};
-
-// An empty rule set means bind everything (minus loopback) - the backend-testing mode.
-const useBind = (host, rules = LAN_HOSTS) =>
-  !isLoopback(host) && (rules.length === 0 || matchesLan(host, rules));
-
-const routeOf = (host) => (isLoopback(host) ? 'local' : useBind(host) ? ' lan ' : ' vpn ');
-
-/**
- * The one check that needs no network: `node lan-proxy.mjs --check-rules`.
- *
- * This predicate is the only place in the codebase where a bug silently sends traffic out
- * the wrong physical network - no error, no log, just the wrong source IP - and it is the
- * part users edit when they add their own hosts. So it gets asserted.
- */
-if (CHECK_RULES) {
-  const R = ['hoosha.com', '.ir'];
-  const bind = (h) => useBind(h, R);
-
-  // A bare rule matches the host and anything under it, but only on a label boundary.
-  assert.ok(bind('hoosha.com'), 'exact host must bind');
-  assert.ok(bind('api.hoosha.com'), 'subdomain must bind');
-  assert.ok(bind('a.b.hoosha.com'), 'nested subdomain must bind');
-  assert.ok(bind('API.HOOSHA.COM'), 'matching must be case-insensitive');
-  assert.ok(!bind('evilhoosha.com'), 'must not match a longer label');
-  assert.ok(!bind('hoosha.com.evil.net'), 'must not match a lookalike parent domain');
-  assert.ok(!bind('hoosha.co'), 'must not match a shorter TLD');
-
-  // A leading-dot rule covers the bare name too, and still only on a boundary.
-  assert.ok(bind('divar.ir'), '.ir must match a subdomain');
-  assert.ok(bind('a.b.ir'), '.ir must match a nested subdomain');
-  assert.ok(bind('ir'), '.ir must match the bare suffix');
-  assert.ok(!bind('notir'), '.ir must not match mid-label');
-  assert.ok(!bind('x.ir.evil.com'), '.ir must not match mid-host');
-
-  // The row that keeps the agent alive: anything unlisted is left for the tunnel.
-  assert.ok(!bind('youtube.com'), 'unlisted host must take the tunnel');
-  assert.ok(!bind('api.anthropic.com'), "the agent's own API must take the tunnel");
-
-  // Binding a loopback destination fails with EADDRNOTAVAIL, so it never happens.
-  for (const h of ['127.0.0.1', '127.5.5.5', 'localhost', '::1', '0.0.0.0', '', undefined]) {
-    assert.ok(!useBind(h, R), `loopback ${h} must not bind (selective)`);
-    assert.ok(!useBind(h, []), `loopback ${h} must not bind (bind-everything)`);
-  }
-
-  // With no rules at all every real host binds - the whole-backend mode.
-  assert.ok(useBind('example.com', []), 'no rules must bind everything');
-  assert.ok(useBind('api.anthropic.com', []), 'no rules must bind everything');
-
-  console.log('ok - routing rules behave');
-  process.exit(0);
-}
+const useBind = (host) => routeUseBind(host, LAN_HOSTS);
+// Padded so the log columns line up: 'local' is five characters.
+const routeOf = (host) => routeName(host, LAN_HOSTS).padStart(4).padEnd(5);
 
 const dial = (host, port) =>
   useBind(host) ? net.connect({ host, port, ...v4 }) : net.connect({ host, port });

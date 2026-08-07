@@ -19,9 +19,12 @@ desktop.ini
 .DS_Store
 .vscode/
 
-# Node - this repo has no dependencies, but keep it safe
+# Node - this package has no dependencies, but keep it safe
 node_modules/
 npm-debug.log*
+
+# npm pack artifacts
+*.tgz
 
 # Runtime output
 *.log

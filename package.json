@@ -1,0 +1,46 @@
+{
+  "name": "lan-direct",
+  "version": "1.0.0",
+  "description": "Skill + browser MCP for coding agents behind a full-tunnel VPN: the app under test reaches domestic services over the real ISP while the agent stays on the tunnel.",
+  "keywords": [
+    "vpn",
+    "split-tunneling",
+    "socket-binding",
+    "proxy",
+    "mcp",
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "playwright"
+  ],
+  "homepage": "https://github.com/farshadmomo/lan-direct#readme",
+  "bugs": "https://github.com/farshadmomo/lan-direct/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farshadmomo/lan-direct.git"
+  },
+  "license": "MIT",
+  "author": "farshadmomo",
+  "type": "module",
+  "bin": {
+    "lan-direct": "bin/lan-direct.mjs"
+  },
+  "exports": {
+    ".": "./scripts/lan-route.mjs",
+    "./bind": "./scripts/lan-bind.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "lan-hosts.txt",
+    "SKILL.md"
+  ],
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {}
+}
