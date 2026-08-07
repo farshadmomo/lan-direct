@@ -25,11 +25,12 @@ jobs:
         # Both OSes on purpose: the preload and proxy tests exercise socket behaviour that
         # differs between them.
         #
-        # 20.6 is the exact floor `--import` needs, and testing the floor rather than "latest
-        # 20.x" earned its keep immediately: 20.x's runner waits for the event loop to drain
-        # instead of force-exiting like 22, so a listening server in a test hung the job.
+        # 20 means latest 20.x, not the 20.6.0 floor in engines. On 20.6.0 exactly - the first
+        # release that had --import at all - every assertion passes but the test runner itself
+        # never exits, so the job burns until it is killed. That is a runner bug of that
+        # release, fixed later in the 20.x line; lan-direct runs fine on it.
         os: [ubuntu-latest, windows-latest]
-        node: [20.6, 22]
+        node: [20, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

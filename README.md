@@ -362,6 +362,10 @@ active rather than quietly doing nothing.
 What CI can't cover: `lan-proxy.mjs --self-test`, which needs a live tunnel and a physical
 adapter. Run it by hand with the VPN up. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+One gotcha if you're on an old runtime: **Node 20.6.0 can't run the suite** — every assertion
+passes and then the test runner never exits. That's a bug in that release's runner, not in
+lan-direct, which runs fine on it. Any current 20.x or 22 is fine.
+
 ## Notes
 
 - The proxy listens on `127.0.0.1` only. Binding wider would publish an open proxy to the LAN.

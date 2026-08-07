@@ -25,8 +25,8 @@ before(async () => {
   origin = http.createServer((req, res) => res.writeHead(200).end(`hello ${req.url}`));
   originPort = await freePort();
   await new Promise((r) => origin.listen(originPort, '127.0.0.1', r));
-  // Node 20.x's test runner waits for the event loop to drain rather than force-exiting the
-  // way 22 does, so any live handle here hangs the run. unref everything long-lived.
+  // unref so a listening server can never be what keeps this file's process alive; after()
+  // still closes it. Hygiene, not a workaround - the runner decides when to exit.
   origin.unref();
 
   echo = net.createServer((s) => {
@@ -53,13 +53,16 @@ after(() => {
   proxy?.kill();
   origin?.close();
   echo?.close();
+  // Since Node 19 the global agent keeps connections alive by default, so drain the pool
+  // rather than leave pooled sockets open behind this file.
+  http.globalAgent.destroy();
 });
 
 /** A proxied plain-HTTP request carries an absolute URI in the request line. */
 const viaProxy = (absoluteUrl) =>
   new Promise((resolve, reject) => {
     const req = http.request(
-      { host: '127.0.0.1', port: proxyPort, method: 'GET', path: absoluteUrl },
+      { host: '127.0.0.1', port: proxyPort, method: 'GET', path: absoluteUrl, agent: false },
       (res) => {
         let body = '';
         res.on('data', (d) => (body += d));
@@ -85,7 +88,7 @@ test('rejects a request without an absolute URI', async () => {
 test('CONNECT tunnels raw bytes both ways', async () => {
   const socket = await new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port: proxyPort, method: 'CONNECT', path: `127.0.0.1:${echoPort}`,
+      host: '127.0.0.1', port: proxyPort, method: 'CONNECT', path: `127.0.0.1:${echoPort}`, agent: false,
     });
     req.on('connect', (res, sock) => {
       assert.equal(res.statusCode, 200);
@@ -107,7 +110,7 @@ test('CONNECT to a dead port reports a bad gateway rather than hanging', async (
   const dead = await freePort();
   const status = await new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port: proxyPort, method: 'CONNECT', path: `127.0.0.1:${dead}`,
+      host: '127.0.0.1', port: proxyPort, method: 'CONNECT', path: `127.0.0.1:${dead}`, agent: false,
     });
     // A refused upstream ends the client socket with a 502 status line, so no 'connect' fires.
     req.on('connect', (res) => resolve(res.statusCode));

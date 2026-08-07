@@ -30,10 +30,16 @@ packaging, tests and Linux/macOS detection on top of it.
 - `lan-detect` reported a failed probe as `"no tunnel is active - traffic already egresses
   via 'eth0' ()"`, naming an empty IP. Probe failure now takes precedence in both scripts.
 - `isLoopback` in the proxy missed `0.0.0.0`, which the preload already handled.
-- Tests hung forever on Node 20.x. Its test runner waits for the event loop to drain rather
-  than force-exiting the way 22 does, so the servers the proxy and preload tests listen on
-  kept the process alive after every assertion had passed. They are `unref`'d now, and CI
-  carries a `timeout-minutes` so a hang fails in minutes instead of hours.
+- CI jobs now carry `timeout-minutes`. A hung job otherwise runs against a six-hour default,
+  which is how the Node 20.6.0 issue below cost real Actions minutes before being noticed.
+
+### Known issues
+
+- **Node 20.6.0 cannot run the test suite.** Every assertion passes, then the test runner
+  never exits. It is the first release that had `--import` at all, and the bug is in that
+  runner, not in lan-direct — the tool itself runs fine there. Fixed somewhere later in the
+  20.x line; verified working on 20.20.2. CI tests latest 20.x and 22, and `engines` still
+  declares `>=20.6.0` because that is the real floor for *running* lan-direct.
 
 ### Notes
 
