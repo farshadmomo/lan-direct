@@ -33,7 +33,10 @@ const flag = (name, fallback) => {
   return i === -1 || !process.argv[i + 1] ? fallback : process.argv[i + 1];
 };
 
-const PORT = Number(flag('port', '8899'));
+// 8900, not 8899: the skill tells you to run a bind-everything proxy on 8899 for backend
+// testing, and ensureProxy() reuses whatever is already on its port. Sharing the number would
+// silently hand the browser a proxy with the wrong routing rules.
+const PORT = Number(flag('port', '8900'));
 
 /**
  * Host rules come from three places, merged:

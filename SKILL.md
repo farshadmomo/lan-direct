@@ -159,7 +159,7 @@ No proxy needed when the tool can bind its own socket:
 | wget | `--bind-address=<lanIp>` |
 | npm | `--local-address=<lanIp>` |
 | ssh | `-b <lanIp>` |
-| Chromium / Playwright | no bind flag exists - use `--proxy-server=http://127.0.0.1:8899`, see below |
+| Chromium / Playwright | no bind flag exists - use the browser MCP on port 8900, see below |
 
 ### Browser / Playwright MCP
 
@@ -193,6 +193,10 @@ claude mcp add playwright-split --scope user -- \
 The server detects the LAN IP, refuses to start if `lan-detect.ps1` says the bypass is broken,
 reuses an existing proxy if one is already listening, and shuts down what it started when the
 MCP exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
+
+It uses **port 8900**, deliberately not the 8899 used for backend testing above. Reuse is by
+port alone, so sharing the number would let a bind-everything backend proxy silently capture
+the browser and route all of its traffic via the ISP.
 
 **Mixed browsing works in one browser.** `--lan-hosts` makes the proxy decide per host:
 matching hosts egress via the ISP, everything else is left unbound and takes the tunnel. So

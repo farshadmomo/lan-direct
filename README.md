@@ -1,14 +1,122 @@
 # lan-direct
 
-**A skill and a browser MCP** for coding agents behind a full-tunnel VPN. Works with
-**Claude Code** and **Codex**.
+**A skill and a browser MCP** for coding agents behind a full-tunnel VPN — Claude Code and Codex.
 
-You keep the VPN on because your agent needs it to reach its API. But the app you're testing
-makes outbound calls to services that reject the VPN's foreign exit IP — a domestic API, a
-payment or SMS gateway, a bank endpoint. Disconnecting isn't an option: it cuts the agent off.
+Your VPN has to stay on, because that's how the agent reaches its API. But the app you're
+testing calls services that reject the VPN's foreign exit IP: a domestic API, a payment or SMS
+gateway, a bank endpoint. Turning the VPN off isn't an option — it cuts the agent off.
 
-lan-direct gives **the app under test** an ISP-direct egress path while **the agent's own
-connection stays on the tunnel**.
+lan-direct gives **the app** an ISP-direct path while **the agent stays on the tunnel**. No
+admin, no routing-table edits, no VPN reconfiguration. [How it works](#how-it-works).
+
+## Install
+
+Requires Windows and Node. Two steps, no admin, no symlinks, no renaming.
+
+**1. Clone into your agent's skills directory.** Both agents discover skills by scanning a
+directory for `SKILL.md` — they just scan different ones.
+
+```powershell
+# Claude Code
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
+
+# Codex
+New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
+```
+
+**2. Register the browser MCP:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File "$HOME\.claude\skills\lan-direct\scripts\install.ps1"
+```
+
+The installer verifies the bypass actually works, registers the server against this checkout,
+and prints the equivalent `~/.codex/config.toml` block for Codex. Safe to re-run — it replaces
+the existing entry rather than duplicating it.
+
+**Restart the agent.** Then `/lan-direct` in Claude Code, or in either agent just describe the
+problem — the `description` frontmatter is the trigger, firing on phrasings like "test this
+while my VPN is on" or "the API rejects the VPN IP".
+
+To update: `git -C <that directory> pull`. No reinstall needed.
+
+<details>
+<summary>Using both agents from a single clone</summary>
+
+Clone once, then link the second location. On Windows a **junction** works without admin or
+Developer Mode, unlike a symlink:
+
+```powershell
+git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
+New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
+cmd /c mklink /J "$env:USERPROFILE\.agents\skills\lan-direct" "$env:USERPROFILE\.claude\skills\lan-direct"
+```
+
+macOS/Linux:
+
+```bash
+git clone https://github.com/farshadmomo/lan-direct.git ~/.claude/skills/lan-direct
+mkdir -p ~/.agents/skills
+ln -s ~/.claude/skills/lan-direct ~/.agents/skills/lan-direct
+```
+
+One `git pull` then updates both.
+
+</details>
+
+<details>
+<summary>Installing somewhere else (for editing the skill)</summary>
+
+Clone wherever you like and link it in. A junction needs no admin; a symlink needs an elevated
+shell or Developer Mode:
+
+```powershell
+git clone https://github.com/farshadmomo/lan-direct.git "D:\projects\lan-direct"
+cmd /c mklink /J "$env:USERPROFILE\.claude\skills\lan-direct" "D:\projects\lan-direct"
+```
+
+However you install it, the directory inside the skills folder **must** be named `lan-direct`
+— both agents discover by directory name, and it has to match `name:` in `SKILL.md`.
+
+</details>
+
+## Which hosts go via the ISP
+
+Rules live in [`lan-hosts.txt`](lan-hosts.txt) and are **suffix matches**:
+
+```
+.ir             every .ir host
+digikala.com    also seller.digikala.com, api.digikala.com, ...
+```
+
+**Anything not matched takes the tunnel.** List domestic hosts only — adding a foreign one
+sends it out through an ISP that may filter it.
+
+The shipped list covers `.ir` wholesale plus the Iranian services that live on other TLDs:
+payment (zarinpal, payping, nextpay), SMS/OTP (kavenegar, melipayamak, farazsms, ippanel),
+hosting (parspack, hostiran, mizbanfa), maps (neshan), commerce (digikala, torob, basalam),
+education and jobs (quera, faradars, maktabkhooneh, 7learn, irantalent), AI (hoosha, gapgpt),
+and the analytics domains those sites embed (najva, yektanet). Every one was checked: all are
+unreachable over the tunnel and respond over the ISP.
+
+### Adding your own
+
+Put them in **`~/.lan-direct-hosts`**, one per line, same format:
+
+```
+# my own
+aparat.com
+internal.corp
+```
+
+That file is never touched by `git pull`, and is read each time the browser starts — no
+reinstall, no restart of anything but the browser. Rules from all three sources merge:
+shipped file, your file, and any `--lan-hosts a,b` passed at launch.
+
+Getting a rule wrong fails in a way that looks like the site being down, so the proxy prints
+the route it chose for every connection. Check that before blaming the site.
 
 ## What's in the box
 
@@ -65,130 +173,6 @@ it covers Next.js and Vite dev servers.
 It skips loopback destinations on purpose: a socket sourced from the LAN IP cannot reach
 `127.0.0.1`, so without that guard any app with a local Redis/Postgres/Mongo would die on
 `EADDRNOTAVAIL`.
-
-## Contents
-
-| File | Purpose |
-|---|---|
-| `SKILL.md` | The skill: workflow, per-stack recipes, troubleshooting |
-| `lan-hosts.txt` | Hosts routed via the ISP. Yours go in `~/.lan-direct-hosts` |
-| `scripts/install.ps1` | Registers the browser MCP against this checkout. Safe to re-run |
-| `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
-| `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
-| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
-| `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
-
-Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies.
-
-## Install
-
-Two steps: clone for the skill, run the installer for the MCP. No admin, no symlinks, no
-renaming.
-
-**1. Clone into your agent's skills directory.** Both agents discover skills by scanning a
-directory for `SKILL.md` — they just scan different ones.
-
-```powershell
-# Claude Code
-git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
-
-# Codex
-New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
-git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
-```
-
-**2. Register the browser MCP:**
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass `
-  -File "$HOME\.claude\skills\lan-direct\scripts\install.ps1"
-```
-
-The installer verifies the bypass actually works, registers the server against this checkout,
-and prints the equivalent `~/.codex/config.toml` block for Codex. Safe to re-run — it replaces
-the existing entry rather than duplicating it.
-
-**Restart the agent.** Then `/lan-direct` in Claude Code, or in either agent just describe the
-problem — the `description` frontmatter is the trigger, firing on phrasings like "test this
-while my VPN is on" or "the API rejects the VPN IP".
-
-To update: `git -C <that directory> pull`. No reinstall needed.
-
-## Which hosts go via the ISP
-
-Rules live in [`lan-hosts.txt`](lan-hosts.txt) and are **suffix matches**:
-
-```
-.ir             every .ir host
-digikala.com    also seller.digikala.com, api.digikala.com, ...
-```
-
-**Anything not matched takes the tunnel.** List domestic hosts only — adding a foreign one
-sends it out through an ISP that may filter it.
-
-The shipped list covers `.ir` wholesale plus the Iranian services that live on other TLDs:
-payment (zarinpal, payping, nextpay), SMS/OTP (kavenegar, melipayamak, farazsms, ippanel),
-hosting (parspack, hostiran, mizbanfa), maps (neshan), commerce (digikala, torob, basalam),
-education and jobs (quera, faradars, maktabkhooneh, 7learn, irantalent), AI (hoosha, gapgpt),
-and the analytics domains those sites embed (najva, yektanet). Every one was checked: all are
-unreachable over the tunnel and respond over the ISP.
-
-### Adding your own
-
-Put them in **`~/.lan-direct-hosts`**, one per line, same format:
-
-```
-# my own
-aparat.com
-internal.corp
-```
-
-That file is never touched by `git pull`, and is read each time the browser starts — no
-reinstall, no restart of anything but the browser. Rules from all three sources merge:
-shipped file, your file, and any `--lan-hosts a,b` passed at launch.
-
-Getting a rule wrong fails in a way that looks like the site being down, so the proxy prints
-the route it chose for every connection. Check that before blaming the site.
-
-<details>
-<summary>Using both agents from a single clone</summary>
-
-Clone once, then link the second location. On Windows a **junction** works without admin or
-Developer Mode, unlike a symlink:
-
-```powershell
-git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
-New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
-cmd /c mklink /J "$env:USERPROFILE\.agents\skills\lan-direct" "$env:USERPROFILE\.claude\skills\lan-direct"
-```
-
-macOS/Linux:
-
-```bash
-git clone https://github.com/farshadmomo/lan-direct.git ~/.claude/skills/lan-direct
-mkdir -p ~/.agents/skills
-ln -s ~/.claude/skills/lan-direct ~/.agents/skills/lan-direct
-```
-
-One `git pull` then updates both.
-
-</details>
-
-<details>
-<summary>Installing somewhere else (for editing the skill)</summary>
-
-Clone wherever you like and link it in. A junction needs no admin; a symlink needs an elevated
-shell or Developer Mode:
-
-```powershell
-git clone https://github.com/farshadmomo/lan-direct.git "D:\projects\lan-direct"
-cmd /c mklink /J "$env:USERPROFILE\.claude\skills\lan-direct" "D:\projects\lan-direct"
-```
-
-However you install it, the directory inside the skills folder **must** be named `lan-direct`
-— both agents discover by directory name, and it has to match `name:` in `SKILL.md`.
-
-</details>
 
 ## Manual use
 
@@ -282,6 +266,25 @@ Every proxy log line names the route it chose:
 CONNECT  lan  hoosha.com:443
 CONNECT  vpn  youtube.com:443
 ```
+
+The browser's proxy runs on **8900**, deliberately not the **8899** used for backend testing
+above. The MCP reuses whatever is already listening on its port, so sharing the number would
+let a bind-everything backend proxy silently capture the browser and push all of its traffic
+through the ISP — breaking exactly the sites the tunnel exists for.
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `SKILL.md` | The skill: workflow, per-stack recipes, troubleshooting |
+| `lan-hosts.txt` | Hosts routed via the ISP. Yours go in `~/.lan-direct-hosts` |
+| `scripts/install.ps1` | Registers the browser MCP against this checkout. Safe to re-run |
+| `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
+| `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
+| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
+| `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
+
+Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies.
 
 ## Notes
 

@@ -27,7 +27,7 @@
 param(
     [string]$LanHosts = '',
     [string]$Name     = 'playwright-split',
-    [int]$Port        = 8899,
+    [int]$Port        = 8900,
     [switch]$SkipVerify
 )
 
