@@ -30,6 +30,10 @@ packaging, tests and Linux/macOS detection on top of it.
 - `lan-detect` reported a failed probe as `"no tunnel is active - traffic already egresses
   via 'eth0' ()"`, naming an empty IP. Probe failure now takes precedence in both scripts.
 - `isLoopback` in the proxy missed `0.0.0.0`, which the preload already handled.
+- Tests hung forever on Node 20.x. Its test runner waits for the event loop to drain rather
+  than force-exiting the way 22 does, so the servers the proxy and preload tests listen on
+  kept the process alive after every assertion had passed. They are `unref`'d now, and CI
+  carries a `timeout-minutes` so a hang fails in minutes instead of hours.
 
 ### Notes
 

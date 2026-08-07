@@ -25,6 +25,9 @@ before(async () => {
   origin = http.createServer((req, res) => res.writeHead(200).end(`hello ${req.url}`));
   originPort = await freePort();
   await new Promise((r) => origin.listen(originPort, '127.0.0.1', r));
+  // Node 20.x's test runner waits for the event loop to drain rather than force-exiting the
+  // way 22 does, so any live handle here hangs the run. unref everything long-lived.
+  origin.unref();
 
   echo = net.createServer((s) => {
     s.on('error', () => {});   // the CONNECT test destroys its end mid-stream
@@ -32,6 +35,7 @@ before(async () => {
   });
   echoPort = await freePort();
   await new Promise((r) => echo.listen(echoPort, '127.0.0.1', r));
+  echo.unref();
 
   proxyPort = await freePort();
   // Binding to 127.0.0.1 keeps this runnable anywhere: loopback destinations are skipped by
@@ -41,6 +45,7 @@ before(async () => {
   });
   proxy.stdout.on('data', (d) => (proxyLog += d));
   proxy.stderr.on('data', (d) => (proxyLog += d));
+  proxy.unref();
   await waitForPort(proxyPort);
 });
 

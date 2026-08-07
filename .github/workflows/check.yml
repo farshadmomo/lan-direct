@@ -18,11 +18,16 @@ jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         # Both OSes on purpose: the preload and proxy tests exercise socket behaviour that
-        # differs between them. 20.6 is the floor `--import` needs, declared in engines.
+        # differs between them.
+        #
+        # 20.6 is the exact floor `--import` needs, and testing the floor rather than "latest
+        # 20.x" earned its keep immediately: 20.x's runner waits for the event loop to drain
+        # instead of force-exiting like 22, so a listening server in a test hung the job.
         os: [ubuntu-latest, windows-latest]
         node: [20.6, 22]
     steps:
@@ -46,6 +51,7 @@ jobs:
   shell:
     name: lan-detect.sh
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Parse and lint
@@ -58,6 +64,7 @@ jobs:
   powershell:
     name: windows powershell 5.1
     runs-on: windows-latest
+    timeout-minutes: 10
     # `shell: powershell` is Windows PowerShell 5.1 - the version whose quirks these scripts
     # are written against. pwsh 7 would not reproduce them.
     steps:
@@ -106,6 +113,7 @@ jobs:
   package:
     name: npm package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -31,6 +31,10 @@ before(async () => {
   });
   serverPort = await freePort();
   await new Promise((r) => server.listen(serverPort, '127.0.0.1', r));
+  // Node 20.x's test runner waits for the event loop to drain instead of force-exiting the
+  // way 22 does, so a listening server here hangs the run forever. unref keeps it out of the
+  // loop's handle count; close() in after() still tears it down.
+  server.unref();
 });
 
 after(() => {
