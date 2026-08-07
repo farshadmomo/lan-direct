@@ -1,40 +1,54 @@
 name: check
 
-# Syntax and rule checks only. The end-to-end proof (lan-proxy.mjs --self-test) needs a live
-# VPN tunnel and a physical adapter, so it cannot run on a hosted runner - it stays a manual
-# step, documented in the README.
+# Syntax, unit and integration checks. The end-to-end proof (lan-proxy.mjs --self-test) needs a
+# live VPN tunnel and a physical adapter, so it cannot run on a hosted runner - it stays a
+# manual step, documented in the README.
+#
+# There is no install step because there are no dependencies: `npm test` shells straight into
+# node --test.
 
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 jobs:
-  scripts:
-    name: node + shell
-    runs-on: ubuntu-latest
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both OSes on purpose: the preload and proxy tests exercise socket behaviour that
+        # differs between them. 20.6 is the floor `--import` needs, declared in engines.
+        os: [ubuntu-latest, windows-latest]
+        node: [20.6, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
 
       - name: Parse every .mjs
         # Explicit `|| exit 1`: set -e does NOT fire for the left-hand side of an && list,
         # so `node --check "$f" && echo ok` would let a syntax error pass the step.
+        shell: bash
         run: |
-          for f in scripts/*.mjs; do
+          for f in scripts/*.mjs bin/*.mjs; do
             node --check "$f" || exit 1
             echo "ok  $f"
           done
 
-      - name: Routing rules behave
-        # The only logic whose failure is silent: a bad match sends traffic out the wrong
-        # physical network with no error. Needs no network of its own.
-        run: node scripts/lan-proxy.mjs --check-rules
+      - run: npm test
 
-      - name: Parse and lint lan-detect.sh
+  shell:
+    name: lan-detect.sh
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse and lint
         run: |
           bash -n scripts/lan-detect.sh || exit 1
           echo "ok  bash -n"
@@ -88,3 +102,23 @@ jobs:
             }
           }
           if ($bad) { exit 1 }
+
+  package:
+    name: npm package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pack and show what ships
+        run: |
+          npm pack --dry-run
+          test -n "$(node -p "require('./package.json').version")" || exit 1
+      - name: The bin runs from a packed install
+        run: |
+          npm pack
+          mkdir -p /tmp/consumer && cd /tmp/consumer && npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE"/lan-direct-*.tgz
+          npx lan-direct --version
+          npx lan-direct route hoosha.com youtube.com
