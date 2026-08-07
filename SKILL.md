@@ -192,9 +192,18 @@ If the user asks to register it by hand, note that `--` must survive PowerShell'
 binder - splat the arguments as an array, or run it from bash:
 
 ```bash
+# from a clone
 claude mcp add playwright-split --scope user -- \
   node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir"
+
+# from npm - survives the checkout moving, so prefer it when the user has it installed
+claude mcp add playwright-split --scope user -- npx -y lan-direct browser
 ```
+
+Other CLI subcommands, when the package is installed: `lan-direct detect` picks the right
+detect script for the platform, and `lan-direct route <host>` answers "would this host go via
+the ISP or the tunnel?" without starting a browser. Reach for that one when a user reports a
+site not loading - a wrong rule and a down site look identical from the outside.
 
 The server detects the LAN IP, refuses to start if `lan-detect` says the bypass is broken,
 reuses an existing proxy if one is already listening, and shuts down what it started when the

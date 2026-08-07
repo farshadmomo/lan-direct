@@ -62,6 +62,27 @@ while my VPN is on" or "the API rejects the VPN IP".
 To update: `git -C <that directory> pull`. No reinstall needed.
 
 <details>
+<summary>Installing from npm instead</summary>
+
+```bash
+npm install -g lan-direct
+lan-direct install-skill            # or: lan-direct install-skill --codex
+claude mcp add playwright-split --scope user -- npx -y lan-direct browser
+```
+
+`npx -y lan-direct browser` is the better MCP command whichever way you install — it survives
+the checkout moving, which an absolute path does not.
+
+The tradeoff is the skill half: `install-skill` **copies** files into the skills directory, so
+updating means `npm update -g lan-direct && lan-direct install-skill` rather than one
+`git pull`. Clone if you want to edit the skill or track it; use npm if you just want it
+working.
+
+Your own host list at `~/.lan-direct-hosts` is never touched by either.
+
+</details>
+
+<details>
 <summary>Using both agents from a single clone</summary>
 
 Clone once, then link the second location. On Windows a **junction** works without admin or
@@ -135,7 +156,17 @@ reinstall, no restart of anything but the browser. Rules from all three sources 
 shipped file, your file, and any `--lan-hosts a,b` passed at launch.
 
 Getting a rule wrong fails in a way that looks like the site being down, so the proxy prints
-the route it chose for every connection. Check that before blaming the site.
+the route it chose for every connection. Check that before blaming the site — or ask directly,
+without starting anything:
+
+```console
+$ lan-direct route hoosha.com youtube.com api.anthropic.com
+24 rules in effect
+
+  hoosha.com                       lan    ISP (bound)
+  youtube.com                      vpn    tunnel
+  api.anthropic.com                vpn    tunnel
+```
 
 ## What's in the box
 
@@ -307,15 +338,35 @@ through the ISP — breaking exactly the sites the tunnel exists for.
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
 | `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
 | `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
+| `scripts/lan-route.mjs` | The routing rules, importable and tested. Also the library export |
+| `bin/lan-direct.mjs` | The CLI: `detect`, `proxy`, `browser`, `route`, `install-skill` |
+| `test/` | `npm test` — routing, rule parsing, the proxy, and the preload |
 
-Requires Node and `curl` (built into Windows 10+, standard elsewhere). No npm dependencies.
+Requires Node ≥ 20.6 and `curl` (built into Windows 10+, standard elsewhere). No dependencies.
+
+## Development
+
+```bash
+npm test          # node:test, no install step - there are no dependencies
+```
+
+34 tests. The routing predicate gets the most attention because it's the only logic here
+whose failure is silent — a wrong match sends traffic out the wrong physical network with no
+error and no log line. Both mutations it exists to catch are verified to fail the suite: a
+naive `endsWith` (so `evilhoosha.com` matches `hoosha.com`) and a missing loopback guard.
+
+The preload is tested in a real child process with `LAN_BIND` set to `192.0.2.1` — an address
+the machine can't own, so a bound socket fails instantly. That's what proves the patch is
+active rather than quietly doing nothing.
+
+What CI can't cover: `lan-proxy.mjs --self-test`, which needs a live tunnel and a physical
+adapter. Run it by hand with the VPN up. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Notes
 
 - The proxy listens on `127.0.0.1` only. Binding wider would publish an open proxy to the LAN.
-- `node scripts/lan-proxy.mjs --check-rules` asserts the host-matching logic offline — no
-  tunnel, no network. Worth running after editing your host list: a wrong rule is silent, and
-  shows up as traffic leaving on the wrong network rather than as an error.
+- `lan-direct route <host>` shows which network a host would leave by, using your merged rule
+  list. Faster than starting the browser to find out.
 - The `.ps1` files are deliberately pure ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as
   ANSI, and a stray em dash breaks the parser. CI enforces this.
 - Under fake-IP DNS (sing-box, clash), pass `--dns <lanDns>`. `dns.setServers()` doesn't affect
