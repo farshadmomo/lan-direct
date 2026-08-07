@@ -103,7 +103,8 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
     }
 } else {
     Write-Host "claude CLI not found - register manually:" -ForegroundColor Yellow
-    Write-Host "  claude mcp add $Name --scope user -- node `"$browserArg`" --lan-hosts `"$LanHosts`""
+    # Quote the separator: PowerShell strips a bare -- before claude.ps1 ever sees it.
+    Write-Host "  claude mcp add $Name --scope user `"--`" node `"$browserArg`" --lan-hosts `"$LanHosts`""
 }
 
 # --- Codex uses its own config; print it rather than editing their TOML -------------

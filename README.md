@@ -23,13 +23,18 @@ admin, no symlinks, no renaming.
 ```bash
 npm install -g lan-direct
 lan-direct install-skill                                             # or --codex
-claude mcp add playwright-split --scope user -- npx -y lan-direct browser
+claude mcp add playwright-split --scope user "--" npx -y lan-direct browser
 ```
 
 Then **restart the agent**. That's it — the same three lines on every platform.
 
 `npx -y lan-direct browser` is the better MCP command however you install: it survives the
 checkout moving, which an absolute path into a clone does not.
+
+> **Why `"--"` is quoted.** On Windows `claude` resolves to `claude.ps1`, and PowerShell's
+> parameter binder strips a bare `--` before the script ever sees it. The CLI then reads `-y`
+> as one of its own flags and fails with `error: unknown option '-y'`. Quoting protects it,
+> and quotes are a no-op in bash — so the same line works in PowerShell, bash and cmd.
 
 ### From a clone
 
@@ -74,7 +79,7 @@ the existing entry rather than duplicating it.
 On Linux/macOS there's no installer script; register it directly:
 
 ```bash
-claude mcp add playwright-split --scope user -- \
+claude mcp add playwright-split --scope user "--" \
   node ~/.claude/skills/lan-direct/scripts/lan-browser.mjs --port 8900
 ```
 

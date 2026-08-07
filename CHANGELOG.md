@@ -3,6 +3,23 @@
 Notable changes to lan-direct. Versions follow [semver](https://semver.org/); the public
 surface is the CLI flags, the `lan-detect` JSON contract, and the exported routing helpers.
 
+## [1.0.1] - 2026-08-07
+
+### Fixed
+
+- **The registration command we printed didn't work on Windows.** `lan-direct install-skill`,
+  the README and `SKILL.md` all told you to run:
+
+      claude mcp add playwright-split --scope user -- npx -y lan-direct browser
+
+  On Windows `claude` resolves to `claude.ps1`, and PowerShell's parameter binder strips a
+  bare `--` before the script ever sees it. The CLI then reads `-y` as one of its own options
+  and fails with `error: unknown option '-y'`. Every printed form now quotes the separator —
+  `"--"` — which survives PowerShell and is a no-op in bash, so one line works everywhere.
+
+  `scripts/install.ps1` was never affected: it splats an argument array, which sidesteps the
+  binder. The bug was only in the commands we told people to type by hand.
+
 ## [1.0.0] - 2026-08-07
 
 First tagged release. The Windows path has been in real use for a while; this version adds

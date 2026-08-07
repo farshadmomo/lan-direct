@@ -188,17 +188,23 @@ When a user wants another host routed via the ISP, append a line to `~/.lan-dire
 tell them to restart the browser - do not edit `lan-hosts.txt`, which the next update will
 overwrite.
 
-If the user asks to register it by hand, note that `--` must survive PowerShell's parameter
-binder - splat the arguments as an array, or run it from bash:
+If the user asks to register it by hand, **quote the `--` separator**. On Windows `claude`
+resolves to `claude.ps1`, and PowerShell's parameter binder strips a bare `--` before the
+script sees it; the CLI then reads the next flag as its own and fails with
+`error: unknown option '-y'`. Quoting survives PowerShell and is a no-op in bash, so one
+form works everywhere:
 
 ```bash
 # from a clone
-claude mcp add playwright-split --scope user -- \
+claude mcp add playwright-split --scope user "--" \
   node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir"
 
 # from npm - survives the checkout moving, so prefer it when the user has it installed
-claude mcp add playwright-split --scope user -- npx -y lan-direct browser
+claude mcp add playwright-split --scope user "--" npx -y lan-direct browser
 ```
+
+From a PowerShell *script* rather than the prompt, splat an array instead - see
+`scripts/install.ps1`, which builds `$mcpArgs` and passes `@mcpArgs` for the same reason.
 
 Other CLI subcommands, when the package is installed: `lan-direct detect` picks the right
 detect script for the platform, and `lan-direct route <host>` answers "would this host go via

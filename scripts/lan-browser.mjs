@@ -5,8 +5,11 @@
  * Register THIS as the MCP command instead of @playwright/mcp directly, and the browser can
  * never start without lan-proxy.mjs behind it:
  *
- *   claude mcp add browser --scope user -- \
+ *   claude mcp add browser --scope user "--" \
  *     node <skill-dir>/scripts/lan-browser.mjs --lan-hosts .ir,hoosha.com
+ *
+ * The separator is quoted because PowerShell strips a bare `--` when `claude` resolves to
+ * claude.ps1; quotes are a no-op in bash, so the one form works in both.
  *
  * It discovers the LAN IP itself, starts the proxy if nothing is listening yet, reuses an
  * existing one if there is, and shuts down what it started when the MCP exits.

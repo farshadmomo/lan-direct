@@ -50,6 +50,31 @@ test('route with no hosts explains itself', async () => {
   assert.match(stderr, /usage: lan-direct route/);
 });
 
+test('every printed `claude mcp add` quotes the -- separator', async () => {
+  // On Windows `claude` is claude.ps1 and PowerShell's binder strips a bare `--`, so the CLI
+  // reads the next flag as its own and dies with "unknown option '-y'". Quoting survives
+  // PowerShell and is a no-op in bash. We shipped the unquoted form in 1.0.0; this pins it.
+  const files = [
+    'bin/lan-direct.mjs',
+    'README.md',
+    'SKILL.md',
+    'scripts/lan-browser.mjs',
+    'scripts/install.ps1',
+  ];
+  const offenders = [];
+  for (const rel of files) {
+    const lines = fs.readFileSync(path.join(ROOT, rel), 'utf8').split(/\r?\n/);
+    lines.forEach((line, i) => {
+      if (!line.includes('mcp add')) return;
+      // A separator that is not wrapped in quotes, in either quoting style.
+      if (/\s--(\s|$)/.test(line) && !/["'`]--["'`]/.test(line)) {
+        offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, [], `unquoted -- separator:\n${offenders.join('\n')}`);
+});
+
 test('the proxy refuses to start without a bind address', async () => {
   const { code, stderr } = await runNode([path.join(ROOT, 'scripts', 'lan-proxy.mjs')]);
   assert.equal(code, 2);

@@ -89,8 +89,12 @@ function installSkill(args) {
   // Never clobber a user's own host list - it is the one file that is theirs.
   console.log(`installed the skill to ${dest}`);
   console.log('restart the agent to pick it up.');
+  // The separator is quoted on purpose. On Windows `claude` resolves to claude.ps1, and
+  // PowerShell's parameter binder eats a bare `--` before the script ever sees it - the CLI
+  // then reads `-y` as one of its own options and fails with "unknown option '-y'".
+  // Quoting survives PowerShell and is a no-op in bash, so one line works everywhere.
   console.log('\nregister the browser MCP with:');
-  console.log('  claude mcp add playwright-split --scope user -- npx -y lan-direct browser');
+  console.log('  claude mcp add playwright-split --scope user "--" npx -y lan-direct browser');
 }
 
 const help = `lan-direct ${VERSION}
