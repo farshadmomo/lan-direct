@@ -109,10 +109,11 @@ $bypassWorks = [bool]($directEgress -and $lanEgress -and ($directEgress -ne $lan
 
 $reason = $null
 if (-not $bypassWorks) {
-    if (-not $tunnelActive) {
-        $reason = "No VPN tunnel is active - traffic already egresses via '$($lan.adapter)' ($directEgress). Nothing to bypass."
-    } elseif (-not $directEgress -or -not $lanEgress) {
+    # Probe failure first: with no egress IP to compare, nothing else we could say is known.
+    if (-not $directEgress -or -not $lanEgress) {
         $reason = "Egress probe failed (could not reach $Probe). Check connectivity, then re-run."
+    } elseif (-not $tunnelActive) {
+        $reason = "No VPN tunnel is active - traffic already egresses via '$($lan.adapter)' ($directEgress). Nothing to bypass."
     } else {
         $reason = "Tunnel '$($vpnAdapters -join ', ')' is up, but binding to $($lan.lanIp) still egresses from $directEgress. " +
                   'The VPN is enforcing a kill-switch / strict-route (WFP filter). Fix it in the VPN client - ' +

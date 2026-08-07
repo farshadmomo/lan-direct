@@ -22,7 +22,10 @@ import tls from 'node:tls';
 
 const LOCAL = process.env.LAN_BIND;
 if (!LOCAL) {
-  throw new Error('lan-bind: LAN_BIND is not set. Run scripts/lan-detect.ps1 to get the LAN IPv4.');
+  throw new Error(
+    'lan-bind: LAN_BIND is not set. Run scripts/lan-detect.ps1 (Windows) or ' +
+      'scripts/lan-detect.sh (Linux/macOS) to get the LAN IPv4.',
+  );
 }
 if (!net.isIPv4(LOCAL)) {
   throw new Error(`lan-bind: LAN_BIND="${LOCAL}" is not an IPv4 address.`);

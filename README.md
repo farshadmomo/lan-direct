@@ -1,5 +1,7 @@
 # lan-direct
 
+[![check](https://github.com/farshadmomo/lan-direct/actions/workflows/check.yml/badge.svg)](https://github.com/farshadmomo/lan-direct/actions/workflows/check.yml)
+
 **A skill and a browser MCP** for coding agents behind a full-tunnel VPN — Claude Code and Codex.
 
 Your VPN has to stay on, because that's how the agent reaches its API. But the app you're
@@ -11,18 +13,28 @@ admin, no routing-table edits, no VPN reconfiguration. [How it works](#how-it-wo
 
 ## Install
 
-Requires Windows and Node. Two steps, no admin, no symlinks, no renaming.
+Requires Node, plus PowerShell on Windows or `bash` and `curl` on Linux/macOS. Two steps, no
+admin, no symlinks, no renaming.
 
 **1. Clone into your agent's skills directory.** Both agents discover skills by scanning a
 directory for `SKILL.md` — they just scan different ones.
 
 ```powershell
-# Claude Code
+# Windows - Claude Code
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.claude\skills\lan-direct"
 
-# Codex
+# Windows - Codex
 New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
 git clone https://github.com/farshadmomo/lan-direct.git "$HOME\.agents\skills\lan-direct"
+```
+
+```bash
+# Linux / macOS - Claude Code
+git clone https://github.com/farshadmomo/lan-direct.git ~/.claude/skills/lan-direct
+
+# Linux / macOS - Codex
+mkdir -p ~/.agents/skills
+git clone https://github.com/farshadmomo/lan-direct.git ~/.agents/skills/lan-direct
 ```
 
 **2. Register the browser MCP:**
@@ -35,6 +47,13 @@ powershell -NoProfile -ExecutionPolicy Bypass `
 The installer verifies the bypass actually works, registers the server against this checkout,
 and prints the equivalent `~/.codex/config.toml` block for Codex. Safe to re-run — it replaces
 the existing entry rather than duplicating it.
+
+On Linux/macOS there's no installer script; register it directly:
+
+```bash
+claude mcp add playwright-split --scope user -- \
+  node ~/.claude/skills/lan-direct/scripts/lan-browser.mjs --port 8900
+```
 
 **Restart the agent.** Then `/lan-direct` in Claude Code, or in either agent just describe the
 problem — the `description` frontmatter is the trigger, firing on phrasings like "test this
@@ -189,6 +208,10 @@ $skill = "$HOME\.agents\skills\lan-direct"    # Codex
 powershell -NoProfile -ExecutionPolicy Bypass -File "$skill\scripts\lan-detect.ps1"
 ```
 
+```bash
+bash ~/.claude/skills/lan-direct/scripts/lan-detect.sh    # Linux / macOS
+```
+
 Emits `lanIp`, `gateway`, `lanDns`, `subnet`, `tunnelActive`, `vpnAdapter`, `directEgress`,
 `lanEgress`, `fakeIpDns`, `bypassWorks`. It probes twice and compares, rather than assuming —
 and refuses to proceed if the bypass doesn't hold, so you never get a false pass.
@@ -280,17 +303,21 @@ through the ISP — breaking exactly the sites the tunnel exists for.
 | `lan-hosts.txt` | Hosts routed via the ISP. Yours go in `~/.lan-direct-hosts` |
 | `scripts/install.ps1` | Registers the browser MCP against this checkout. Safe to re-run |
 | `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
+| `scripts/lan-detect.sh` | The same, for Linux and macOS — same JSON, same exit-code contract |
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
 | `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
 | `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
 
-Requires Windows, Node, and `curl` (built into Windows 10+). No npm dependencies.
+Requires Node and `curl` (built into Windows 10+, standard elsewhere). No npm dependencies.
 
 ## Notes
 
 - The proxy listens on `127.0.0.1` only. Binding wider would publish an open proxy to the LAN.
-- `lan-detect.ps1` is deliberately pure ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as
-  ANSI, and a stray em dash breaks the parser.
+- `node scripts/lan-proxy.mjs --check-rules` asserts the host-matching logic offline — no
+  tunnel, no network. Worth running after editing your host list: a wrong rule is silent, and
+  shows up as traffic leaving on the wrong network rather than as an error.
+- The `.ps1` files are deliberately pure ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as
+  ANSI, and a stray em dash breaks the parser. CI enforces this.
 - Under fake-IP DNS (sing-box, clash), pass `--dns <lanDns>`. `dns.setServers()` doesn't affect
   `dns.lookup()`, which goes through the OS resolver the tunnel owns.
 - `pkill -f lan-proxy` from Git Bash does not kill a Windows `node.exe`. Use the PowerShell
@@ -315,11 +342,24 @@ country `IR` while YouTube rendered its German-locale shell over the tunnel.
 
 The agent's own connection stayed on the tunnel throughout.
 
-Adapter discovery is generic (`Get-NetAdapter -Physical`), so WireGuard, OpenVPN, WARP and
-similar should work — but `lan-detect.ps1` verifies empirically rather than assuming.
+Adapter discovery is generic — `Get-NetAdapter -Physical` on Windows, a sysfs `device` symlink
+on Linux, `networksetup` on macOS — so WireGuard, OpenVPN, WARP and similar should work. But
+`lan-detect` verifies empirically rather than assuming, and exits non-zero when it can't.
 
-Not covered: macOS/Linux, and `lan-detect`'s "no tunnel" / "kill-switch detected" branches
-(both need the VPN in a different state than the test machine could produce).
+**Platform status.** Windows is the tested path, end to end. `lan-detect.sh` has been run on
+Linux (Ubuntu 24.04) and returns the correct interface, gateway, DNS, routes and exit codes —
+but on a machine with no tunnel of its own, so the *bypass-verified* branch is unproven there.
+macOS is written from the documented behaviour of `networksetup`/`ipconfig`/`netstat` and has
+not been run at all. Both refuse rather than guess, so the failure mode is a clear error, not
+silent VPN traffic. Reports welcome.
+
+One caveat specific to Linux: a bound source address does not by itself override the routing
+table the way it does on Windows, so a tunnel using policy routing may keep the traffic even
+when bound. That is exactly what the two probes detect — if it happens, `lan-detect.sh` says so
+and names the fix instead of reporting success.
+
+Also unproven: `lan-detect`'s "kill-switch detected" branch, which needs the VPN in a state the
+test machine couldn't produce.
 
 ## License
 

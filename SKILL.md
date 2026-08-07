@@ -32,6 +32,12 @@ Do not suggest disconnecting the VPN. That is the problem this skill exists to a
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\lan-detect.ps1
 ```
 
+On Linux or macOS use the counterpart instead - same JSON, same exit-code contract:
+
+```bash
+bash scripts/lan-detect.sh
+```
+
 Emits JSON: `lanIp`, `gateway`, `lanDns`, `subnet`, `tunnelActive`, `vpnAdapter`,
 `directEgress`, `lanEgress`, `fakeIpDns`, `bypassWorks`. Exits 0 only when `bypassWorks`
 is true - it proves the bypass with two live probes rather than inferring it.
@@ -190,7 +196,7 @@ claude mcp add playwright-split --scope user -- \
   node <skill-dir>/scripts/lan-browser.mjs --lan-hosts ".ir"
 ```
 
-The server detects the LAN IP, refuses to start if `lan-detect.ps1` says the bypass is broken,
+The server detects the LAN IP, refuses to start if `lan-detect` says the bypass is broken,
 reuses an existing proxy if one is already listening, and shuts down what it started when the
 MCP exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
 
@@ -231,6 +237,13 @@ and only confuses the picture.
 or strict-route (a WFP filter that blocks bound sockets). Fix it in the VPN client, not
 around it: disable strict route, or add a direct/bypass routing rule for the hosts you
 need. nekoray/sing-box: turn off `strict_route`, or add a `direct` outbound rule.
+
+On Linux this can also happen with no kill-switch at all: a source address alone does not
+override the routing table there the way it does on Windows, so policy routing keeps the
+traffic in the tunnel. The fix is a rule sending traffic from the LAN IP out the physical
+gateway - `ip rule add from <lanIp> table <n>` plus a default route in that table. That
+needs root and is a system-wide change, so explain it and let the user decide. Everything
+else in this skill stays unprivileged and process-scoped.
 
 **`fakeIpDns: true`.** The OS resolver is returning `198.18.x.x` placeholders that only
 mean something inside the tunnel. Pass `--dns <lanDns>` to the proxy so it resolves through

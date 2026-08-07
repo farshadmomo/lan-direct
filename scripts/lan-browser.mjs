@@ -72,10 +72,11 @@ const listening = (port) =>
   });
 
 async function detectLanIp() {
-  const script = path.join(HERE, 'lan-detect.ps1');
-  const { stdout } = await run('powershell', [
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
-  ]);
+  const { stdout } = process.platform === 'win32'
+    ? await run('powershell', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'lan-detect.ps1'),
+      ])
+    : await run('bash', [path.join(HERE, 'lan-detect.sh')]);
   return JSON.parse(stdout);
 }
 
