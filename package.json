@@ -34,7 +34,8 @@
     "bin/",
     "scripts/",
     "lan-hosts.txt",
-    "SKILL.md"
+    "SKILL.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=20.6.0"
