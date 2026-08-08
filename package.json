@@ -1,6 +1,7 @@
 {
   "name": "lan-direct",
-  "version": "1.0.1",
+  "version": "1.0.2",
+  "mcpName": "io.github.farshadmomo/lan-direct",
   "description": "Skill + browser MCP for coding agents behind a full-tunnel VPN: the app under test reaches domestic services over the real ISP while the agent stays on the tunnel.",
   "keywords": [
     "vpn",

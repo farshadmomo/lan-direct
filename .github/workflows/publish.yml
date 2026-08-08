@@ -1,0 +1,63 @@
+name: publish
+
+# Publishes to npm and to the MCP Registry on a v* tag.
+#
+# This runs in CI rather than from a maintainer's machine on purpose. The registry host
+# (registry.modelcontextprotocol.io, a bare GCP address with no CDN in front of it) is
+# SNI-filtered from Iran: the TCP connect succeeds and the TLS handshake then times out, on
+# the tunnel and on the ISP-direct path alike. A hosted runner is the reliable path, and it
+# also means the registry credential is an OIDC token minted per run rather than a stored one.
+#
+# Requires one repository secret: NPM_TOKEN (an npm automation token).
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # mint the OIDC token `mcp-publisher login github-oidc` exchanges
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 'lts/*'
+          registry-url: 'https://registry.npmjs.org'
+
+      # No install step - lan-direct has no dependencies, and `npm ci` fails without a lockfile.
+      - name: Test
+        run: npm test
+
+      # Fails the run before anything is published if the tag and the two manifests disagree.
+      # Publishing a mismatched pair is not something you can take back.
+      - name: Check tag matches package.json and server.json
+        run: |
+          TAG="${GITHUB_REF#refs/tags/v}"
+          PKG=$(node -p "require('./package.json').version")
+          SRV=$(node -p "require('./server.json').version")
+          SRVPKG=$(node -p "require('./server.json').packages[0].version")
+          echo "tag=$TAG package.json=$PKG server.json=$SRV server.json/packages[0]=$SRVPKG"
+          test "$TAG" = "$PKG" && test "$TAG" = "$SRV" && test "$TAG" = "$SRVPKG"
+        if: startsWith(github.ref, 'refs/tags/v')
+
+      - name: Publish to npm
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Install mcp-publisher
+        run: |
+          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
+
+      # Verifies the npm package's mcpName against the server.json name, so this has to come
+      # after the npm publish above - the registry reads the published tarball, not the repo.
+      - name: Publish to MCP Registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

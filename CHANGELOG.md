@@ -3,6 +3,16 @@
 Notable changes to lan-direct. Versions follow [semver](https://semver.org/); the public
 surface is the CLI flags, the `lan-detect` JSON contract, and the exported routing helpers.
 
+## [1.0.2] - 2026-08-08
+
+### Added
+
+- **Listed in the MCP Registry.** `server.json` declares the server for
+  `registry.modelcontextprotocol.io`, and `package.json` gains the `mcpName` field the
+  registry uses to verify that the npm package and the registry entry have the same owner.
+  Nothing about how lan-direct runs changes — this release exists so the package is
+  discoverable from the registry and the directories that mirror it.
+
 ## [1.0.1] - 2026-08-07
 
 ### Fixed
@@ -73,4 +83,6 @@ packaging, tests and Linux/macOS detection on top of it.
 Untagged. See `git log` — the browser MCP, per-host routing, the user-editable host file, and
 the `--import` preload that works around native `fetch` ignoring `HTTP_PROXY` all landed there.
 
+[1.0.2]: https://github.com/farshadmomo/lan-direct/releases/tag/v1.0.2
+[1.0.1]: https://github.com/farshadmomo/lan-direct/releases/tag/v1.0.1
 [1.0.0]: https://github.com/farshadmomo/lan-direct/releases/tag/v1.0.0
