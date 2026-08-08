@@ -8,7 +8,11 @@ name: publish
 # the tunnel and on the ISP-direct path alike. A hosted runner is the reliable path, and it
 # also means the registry credential is an OIDC token minted per run rather than a stored one.
 #
-# Requires one repository secret: NPM_TOKEN (an npm automation token).
+# There is no npm token. The account enforces 2FA on publish, which a token cannot satisfy
+# (`npm error code EOTP`), and npm is retiring token-based 2FA bypass anyway. Instead the
+# `lan-direct` package names this repo and this workflow file as a trusted publisher, and npm
+# accepts the same OIDC identity the registry step below uses. Renaming this file breaks that
+# trust - update it on npmjs.com first.
 
 on:
   push:
@@ -19,7 +23,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      id-token: write   # mint the OIDC token `mcp-publisher login github-oidc` exchanges
+      id-token: write   # OIDC, for both npm trusted publishing and `mcp-publisher login`
       contents: read
 
     steps:
@@ -48,8 +52,6 @@ jobs:
 
       - name: Publish to npm
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Install mcp-publisher
         run: |
