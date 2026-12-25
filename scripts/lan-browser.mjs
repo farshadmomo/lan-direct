@@ -14,22 +14,24 @@
  * It discovers the LAN IP itself, starts the proxy if nothing is listening yet, reuses an
  * existing one if there is, and shuts down what it started when the MCP exits.
  *
- * With --lan-hosts, one browser covers both worlds: matching hosts egress via the ISP,
+ * One browser covers both worlds: matching hosts egress via the ISP,
  * everything else takes the tunnel. See lan-proxy.mjs for the matching rules.
+ *
+ * Any flag that is not --port, --lan-hosts, --preset or --playwright-version goes to Playwright
+ * as is, for example --headless or --browser firefox.
  *
  * stdout belongs to JSON-RPC. Everything this wrapper or the proxy says goes to stderr.
  */
-import net from 'node:net';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { readRules, parseRules } from './lan-route.mjs';
+import { USER_HOSTS, mergedRules, parseRules, toRule } from './lan-route.mjs';
+import { detectLan } from './lan-connect.mjs';
+import { listening, startProxy } from './lan-start.mjs';
+import { splitArgs, playwrightArgs, cmdQuote } from './lan-playwright.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const run = promisify(execFile);
 
 // Named in every log line so a bug report says which version produced it.
 const VERSION = JSON.parse(
@@ -37,46 +39,25 @@ const VERSION = JSON.parse(
 ).version;
 const say = (...a) => console.error('[lan-browser]', ...a);
 
-const flag = (name, fallback) => {
-  const i = process.argv.indexOf(`--${name}`);
-  return i === -1 || !process.argv[i + 1] ? fallback : process.argv[i + 1];
-};
+const { own, rest } = splitArgs(process.argv.slice(2));
 
 // 8900, not 8899: the skill tells you to run a bind-everything proxy on 8899 for backend
 // testing, and ensureProxy() reuses whatever is already on its port. Sharing the number would
 // silently hand the browser a proxy with the wrong routing rules.
-const PORT = Number(flag('port', '8900'));
+const PORT = Number(own.port ?? 8900);
 
 /**
  * Host rules come from three places, merged:
  *   1. lan-hosts.txt next to the repo  - the shipped defaults, replaced by `git pull`
  *   2. ~/.lan-direct-hosts             - yours, never touched by updates
- *   3. --lan-hosts a,b,c               - ad-hoc extras for one launch
- * One rule per line in the files; # comments and blank lines ignored.
+ *   3. --lan-hosts a,b,c, --preset ru  - ad-hoc extras for one launch
+ * One rule per line in the files; # comments and blank lines ignored. The proxy re-reads your
+ * file when it changes, so edits apply without a restart.
  */
-const USER_HOSTS = path.join(os.homedir(), '.lan-direct-hosts');
-
-const shipped = readRules(path.join(path.dirname(HERE), 'lan-hosts.txt'));
-const mine = readRules(USER_HOSTS);
-const extra = parseRules(flag('lan-hosts', ''));
-const LAN_HOSTS = [...new Set([...shipped, ...mine, ...extra])].join(',');
-
-const listening = (port) =>
-  new Promise((res) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    s.on('connect', () => (s.destroy(), res(true)));
-    s.on('error', () => res(false));
-    setTimeout(() => (s.destroy(), res(false)), 1500);
-  });
-
-async function detectLanIp() {
-  const { stdout } = process.platform === 'win32'
-    ? await run('powershell', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'lan-detect.ps1'),
-      ])
-    : await run('bash', [path.join(HERE, 'lan-detect.sh')]);
-  return JSON.parse(stdout);
-}
+const EXTRA = [
+  ...parseRules(own['lan-hosts']),
+  ...parseRules(own.preset).map((p) => `@${p.replace(/^@/, '')}`),
+];
 
 let proxy = null;
 
@@ -86,60 +67,67 @@ async function ensureProxy() {
     return;
   }
 
-  const info = await detectLanIp(); // throws (non-zero exit) if the bypass isn't working
+  const info = await detectLan();
+  if (!info.bypassWorks) throw new Error(info.reason);
   say(`bypass verified: ${info.directEgress} (tunnel) vs ${info.lanEgress} (isp)`);
 
-  const args = [path.join(HERE, 'lan-proxy.mjs'), '--bind', info.lanIp, '--port', String(PORT)];
-  if (info.fakeIpDns && info.lanDns) args.push('--dns', info.lanDns);
-  if (LAN_HOSTS) args.push('--lan-hosts', LAN_HOSTS);
-
-  // Proxy stdout is a log, not JSON-RPC - force it onto stderr so it can't corrupt the stream.
-  proxy = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  proxy.stdout.on('data', (d) => process.stderr.write(d));
-  proxy.stderr.on('data', (d) => process.stderr.write(d));
+  // Proxy output is a log, not JSON-RPC - force it onto stderr so it can't corrupt the stream.
+  proxy = await startProxy(
+    info, PORT, ['--split', ...(EXTRA.length ? ['--lan-hosts', EXTRA.join(',')] : [])],
+    (d) => process.stderr.write(d),
+  );
   proxy.on('exit', (code) => say(`proxy exited (${code})`));
-
-  for (let i = 0; i < 40; i++) {
-    if (await listening(PORT)) {
-      say(`proxy up on 127.0.0.1:${PORT}`);
-      say(
-        `isp routing: ${shipped.length} shipped + ${mine.length} yours + ${extra.length} cli ` +
-          `= ${LAN_HOSTS ? LAN_HOSTS.split(',').length : 0} rules`,
-      );
-      if (!mine.length) say(`add your own hosts (one per line) in ${USER_HOSTS}`);
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`proxy did not come up on ${PORT} within 4s`);
+  say(`proxy up on 127.0.0.1:${PORT}, ${mergedRules(EXTRA.join(',')).length} isp rules`);
+  say(`add your own hosts with: lan-direct hosts add <host>  (${USER_HOSTS})`);
 }
 
 say(`lan-direct ${VERSION} on ${process.platform}, node ${process.versions.node}`);
+
+let mcpArgs;
+try {
+  EXTRA.filter((r) => r.startsWith('@')).forEach(toRule);   // an unknown country fails here
+  mcpArgs = playwrightArgs({ rest, version: own['playwright-version'], proxyPort: PORT });
+} catch (e) {
+  say(`FAILED: ${e.message}`);
+  process.exit(2);
+}
+
+// Started before the proxy is ready, on purpose. Detection and npx each take many seconds, and
+// one after the other they overran the 30s an MCP client waits for a server. Nothing can leak
+// in between: Playwright opens the browser on the first tool call, and until the proxy listens
+// its connections are refused rather than sent over the tunnel.
+//
+// A shell on Windows - Node refuses to spawn npx.cmd directly (EINVAL) since the
+// .cmd-execution hardening in 18.20/20.12. One quoted string rather than an args array,
+// because a shell joins an array unquoted and a path with a space would split.
+say(`starting ${mcpArgs[1]}`);
+const mcp = process.platform === 'win32'
+  ? spawn(['npx', ...mcpArgs].map(cmdQuote).join(' '), { stdio: 'inherit', shell: true })
+  : spawn('npx', mcpArgs, { stdio: 'inherit' });
+mcp.on('error', (e) => {
+  say(`could not start @playwright/mcp: ${e.message}`);
+  shutdown(1);
+});
+
+function shutdown(code = 0) {
+  if (proxy && !proxy.killed) proxy.kill();
+  process.exit(code);
+}
+mcp.on('exit', (code) => shutdown(code ?? 0));
+process.on('SIGINT', () => shutdown());
+process.on('SIGTERM', () => shutdown());
 
 try {
   await ensureProxy();
 } catch (e) {
   say(`FAILED: ${e.message.trim()}`);
   say('the browser would silently load nothing, so refusing to start');
-  process.exit(1);
+  mcp.removeAllListeners('exit');
+  // On Windows the child is the shell, and killing it alone would orphan npx and Playwright.
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/T', '/F', '/PID', String(mcp.pid)], { stdio: 'ignore' });
+  } else {
+    mcp.kill();
+  }
+  shutdown(1);
 }
-
-// shell:true on Windows - Node refuses to spawn npx.cmd directly (EINVAL) since the
-// .cmd-execution hardening in 18.20/20.12.
-const mcp = spawn(
-  'npx',
-  ['@playwright/mcp@latest', `--proxy-server=http://127.0.0.1:${PORT}`, '--isolated'],
-  { stdio: 'inherit', shell: process.platform === 'win32' },
-);
-mcp.on('error', (e) => {
-  say(`could not start @playwright/mcp: ${e.message}`);
-  shutdown();
-});
-
-function shutdown() {
-  if (proxy && !proxy.killed) proxy.kill();
-  process.exit(0);
-}
-mcp.on('exit', shutdown);
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);

@@ -1,0 +1,15 @@
+# Turkey. Enable with:  lan-direct hosts add @tr
+# Starting point, not verified from a Turkish ISP. Check a host with: lan-direct test <host>
+.tr
+trendyol.com
+dsmcdn.com
+hepsiburada.com
+hepsiburada.net
+n11.com
+sahibinden.com
+yemeksepeti.com
+getir.com
+iyzico.com
+iyzipay.com
+paytr.com
+iletimerkezi.com

@@ -11,24 +11,35 @@
  *   node lan-proxy.mjs --bind 192.168.1.20 [--port 8899] [--dns 192.168.1.1]
  *   node lan-proxy.mjs --bind 192.168.1.20 --self-test   (needs the tunnel up)
  *
+ * One port speaks both HTTP proxy and SOCKS5; the first byte tells them apart.
+ * If the LAN IP disappears (new Wi-Fi), the proxy finds the new one and rebinds by itself.
+ *
+ *   --split              route per host by the shared host lists, re-read when they change
+ *   --exit-with-parent   stop when stdin closes, so a launcher cannot leave this behind
+ *
  * The routing rules live in lan-route.mjs and are covered by `npm test`.
  */
 import net from 'node:net';
 import http from 'node:http';
-import dns from 'node:dns';
 import assert from 'node:assert';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { parseRules, useBind as routeUseBind, routeOf as routeName } from './lan-route.mjs';
+import fs from 'node:fs';
+import { USER_HOSTS, mergedRules, parseRules, routeOf as routeName, splitRouteOf } from './lan-route.mjs';
+import { detectLan } from './lan-connect.mjs';
+import { handleSocks, isSocks } from './lan-socks.mjs';
+import { watchLan } from './lan-watch.mjs';
+import { lanLookup } from './lan-dns.mjs';
 
 const flag = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i === -1 || !process.argv[i + 1] ? fallback : process.argv[i + 1];
 };
 
-const BIND = flag('bind');
+let BIND = flag('bind');
 const PORT = Number(flag('port', '8899'));
-const DNS_SERVER = flag('dns');
+let DNS_SERVER = flag('dns');
+const SPLIT = process.argv.includes('--split');
 const SELF_TEST = process.argv.includes('--self-test');
 
 if (!BIND || !net.isIPv4(BIND)) {
@@ -37,46 +48,24 @@ if (!BIND || !net.isIPv4(BIND)) {
   process.exit(2);
 }
 
-/**
- * dns.setServers() does NOT affect dns.lookup() — lookup goes through the OS resolver,
- * which the tunnel owns. Under fake-IP DNS (sing-box, clash) that resolver hands back
- * 198.18.x.x placeholders that only mean something *inside* the tunnel, so a bound
- * socket would dial a fake address. An explicit Resolver is the only way out.
- * Only needed when lan-detect.ps1 reports fakeIpDns: true.
- */
-function lanLookup(server) {
-  if (!server) return undefined;
-  const resolver = new dns.Resolver();
-  resolver.setServers([server]);
-  return (hostname, options, cb) => {
-    // net.connect asks for `all` when autoSelectFamily is on; honour both shapes.
-    const hand = (addr) => (options?.all ? cb(null, [{ address: addr, family: 4 }]) : cb(null, addr, 4));
-    if (net.isIPv4(hostname)) return hand(hostname);
-    resolver.resolve4(hostname, (err, addrs) => {
-      if (err) return cb(err);
-      if (!addrs || !addrs.length) return cb(new Error(`no A record for ${hostname} via ${server}`));
-      hand(addrs[0]);
-    });
-  };
-}
-
-const lookup = lanLookup(DNS_SERVER);
-
 // Pinned to IPv4: localAddress is an IPv4 address, so letting Node race an IPv6
 // connection alongside it just yields EINVAL.
-const v4 = { localAddress: BIND, lookup, family: 4, autoSelectFamily: false };
+const bound = () => ({ localAddress: BIND, lookup: lanLookup(DNS_SERVER), family: 4, autoSelectFamily: false });
+let v4 = bound();
 
-// Rules from --lan-hosts; empty means bind everything except loopback.
-const LAN_HOSTS = parseRules(flag('lan-hosts'));
-
-const useBind = (host) => routeUseBind(host, LAN_HOSTS);
+// With --split, the shared host lists plus --lan-hosts. Without it, --lan-hosts alone, where
+// empty means bind everything except loopback.
+const loadRules = () => (SPLIT ? mergedRules(flag('lan-hosts')) : parseRules(flag('lan-hosts')));
+let rules = loadRules();
+const route = (host) => (SPLIT ? splitRouteOf : routeName)(host, rules);
+const useBind = (host) => route(host) === 'lan';
 // Padded so the log columns line up: 'local' is five characters.
-const routeOf = (host) => routeName(host, LAN_HOSTS).padStart(4).padEnd(5);
+const routeOf = (host) => route(host).padStart(4).padEnd(5);
 
 const dial = (host, port) =>
   useBind(host) ? net.connect({ host, port, ...v4 }) : net.connect({ host, port });
 
-const boundAgent = new http.Agent({ ...v4, keepAlive: true });
+let boundAgent = new http.Agent({ ...v4, keepAlive: true });
 const localAgent = new http.Agent({ keepAlive: true });
 const agentFor = (host) => (useBind(host) ? boundAgent : localAgent);
 
@@ -138,8 +127,24 @@ function start(port) {
     client.on('error', () => upstream.destroy());
   });
 
+  // SOCKS5 greets with 0x05, which no HTTP method starts with. Everything else is handed to the
+  // HTTP server with the peeked bytes put back.
+  const front = net.createServer((client) => {
+    client.on('error', () => client.destroy());
+    client.once('data', (chunk) => {
+      if (isSocks(chunk)) {
+        handleSocks(client, chunk, { dial, log: (tag, host, rest) => log(tag, routeOf(host), rest) });
+        return;
+      }
+      client.pause();
+      client.unshift(chunk);
+      server.emit('connection', client);
+      client.resume();
+    });
+  });
+
   // A bare EADDRINUSE stack trace is useless to whoever launched this in the background.
-  server.on('error', (e) => {
+  front.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
       console.error(`lan-direct: 127.0.0.1:${port} is already in use - a proxy instance is probably`);
       console.error('            already running. Reuse it, or pass --port <other>.');
@@ -150,12 +155,21 @@ function start(port) {
   });
 
   // 127.0.0.1 only. Listening wider would publish an open proxy onto the LAN.
-  return server.listen(port, '127.0.0.1');
+  return front.listen(port, '127.0.0.1');
 }
 
 const run = promisify(execFile);
-const egress = async (extra) =>
-  (await run('curl', ['-s', '--max-time', '20', ...extra, 'https://api.ipify.org'])).stdout.trim();
+// More than one, because an ISP can filter any single echo service. Same list as lan-detect.
+const PROBES = ['https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://checkip.amazonaws.com'];
+const egress = async (extra) => {
+  for (const url of PROBES) {
+    try {
+      const ip = (await run('curl', ['-s', '--max-time', '10', ...extra, url])).stdout.trim();
+      if (net.isIPv4(ip)) return ip;
+    } catch { /* filtered or down - try the next one */ }
+  }
+  return '';
+};
 
 if (SELF_TEST) {
   // The one check: traffic through the proxy must come out of a different public IP
@@ -192,6 +206,28 @@ if (SELF_TEST) {
     server.close();
   });
 } else {
+  if (SPLIT) {
+    fs.watchFile(USER_HOSTS, { interval: 1000, persistent: false }, () => {
+      rules = loadRules();
+      log(`host rules reloaded, ${rules.length} in effect`);
+    });
+  }
+  watchLan({
+    ip: BIND,
+    detect: detectLan,
+    onLost: (ip) => log(`${ip} is gone from this machine, looking for the new LAN IP`),
+    onChange: (info) => {
+      BIND = info.lanIp;
+      if (info.fakeIpDns) DNS_SERVER = info.lanDns ?? DNS_SERVER;
+      v4 = bound();
+      boundAgent.destroy();
+      boundAgent = new http.Agent({ ...v4, keepAlive: true });
+      log(`rebound to ${BIND} (${info.adapter})`);
+    },
+  });
+  if (process.argv.includes('--exit-with-parent')) {
+    process.stdin.on('end', () => process.exit(0)).on('error', () => process.exit(0)).resume();
+  }
   start(PORT).on('listening', () =>
     log(`lan-direct proxy on http://127.0.0.1:${PORT} -> bound to ${BIND}${DNS_SERVER ? ` (dns ${DNS_SERVER})` : ''}`),
   );

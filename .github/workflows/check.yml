@@ -30,7 +30,7 @@ jobs:
         # never exits, so the job burns until it is killed. That is a runner bug of that
         # release, fixed later in the 20.x line; lan-direct runs fine on it.
         os: [ubuntu-latest, windows-latest]
-        node: [20, 22]
+        node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,7 +42,7 @@ jobs:
         # so `node --check "$f" && echo ok` would let a syntax error pass the step.
         shell: bash
         run: |
-          for f in scripts/*.mjs bin/*.mjs; do
+          for f in scripts/*.mjs bin/*.mjs ci/*.mjs; do
             node --check "$f" || exit 1
             echo "ok  $f"
           done

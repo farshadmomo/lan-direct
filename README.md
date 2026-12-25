@@ -26,6 +26,12 @@ lan-direct install-skill                                             # or --code
 claude mcp add playwright-split --scope user "--" npx -y lan-direct browser
 ```
 
+Optionally, add the [browser-free MCP](#without-a-browser) too:
+
+```bash
+claude mcp add lan-direct --scope user "--" npx -y lan-direct mcp
+```
+
 Then **restart the agent**. That's it — the same three lines on every platform.
 
 `npx -y lan-direct browser` is the better MCP command however you install: it survives the
@@ -158,9 +164,42 @@ aparat.com
 internal.corp
 ```
 
-That file is never touched by `git pull`, and is read each time the browser starts — no
-reinstall, no restart of anything but the browser. Rules from all three sources merge:
+That file is never touched by `git pull`, and a running browser picks up changes within a
+second or two. No reinstall, no restart. Rules from all three sources merge:
 shipped file, your file, and any `--lan-hosts a,b` passed at launch.
+
+Or let the CLI edit it:
+
+```bash
+lan-direct hosts add aparat.com      # a pasted URL works too
+lan-direct hosts remove torob.com    # a shipped rule gets a "!torob.com" line instead
+lan-direct hosts list
+```
+
+### Other countries
+
+`@ru`, `@cn` and `@tr` are lists you can add the same way, or for one launch with
+`lan-direct browser --preset ru`. To drop the Iranian defaults, remove `@ir`:
+
+```bash
+lan-direct hosts add @ru
+lan-direct hosts remove @ir
+```
+
+Only the Iranian list has been checked against a real ISP. The others are starting points, so
+corrections are welcome.
+
+### Which path does a site need?
+
+`lan-direct test` tries both and tells you. `--add` puts the sites that need the ISP on your list:
+
+```console
+$ lan-direct test youtube.com
+youtube.com
+  VPN  HTTP 301 in 2.1s
+  ISP  no answer (Recv failure: Connection was reset)
+  use the VPN; already set up that way
+```
 
 Getting a rule wrong fails in a way that looks like the site being down, so the proxy prints
 the route it chose for every connection. Check that before blaming the site — or ask directly,
@@ -174,6 +213,63 @@ $ lan-direct route hoosha.com youtube.com api.anthropic.com
   youtube.com                      vpn    tunnel
   api.anthropic.com                vpn    tunnel
 ```
+
+## Without a browser
+
+Most work never needs a page to render. The shortest way is `run`:
+
+```bash
+lan-direct run npm run dev
+lan-direct run python app.py
+```
+
+It checks the bypass, starts a proxy, runs the command over the ISP and cleans up when it ends.
+Your own shell and the agent stay on the VPN. It covers Node and anything that reads
+`HTTP_PROXY`; `--verbose` before the command logs every host the proxy dials.
+
+For anything else, `lan-direct connect` checks that the bypass works right
+now and prints commands with your real LAN IP filled in:
+
+```console
+$ lan-direct connect curl
+VERIFIED: the VPN exits from 203.0.113.7, the ISP path from 198.51.100.42.
+Bind to 192.168.1.20 (Wi-Fi) to skip the VPN. This is per process: your own connection stays on the VPN.
+Do not disconnect the VPN, edit routes, or set these variables globally.
+
+## curl - One-off HTTP request
+curl.exe --interface 192.168.1.20 https://example.com
+```
+
+Leave the stack out for all of them: `run`, `node`, `proxy` (Python, Go, .NET, PHP), `socks`
+(databases and other SOCKS5 clients), `curl`, `npm`,
+`git`, `ssh`, `browser`. `--shell bash|powershell` picks the syntax and `--json` gives the raw
+data. If the bypass is not working it prints the reason, gives no commands and exits 1.
+
+`lan-direct mcp` serves the same thing to an agent as three read-only tools: `lan_connect`,
+`lan_route` for "which network would this host use?", and `lan_test` for "which one works?".
+
+When something is off, `lan-direct doctor` checks the VPN, DNS, ports and agent setup in one go.
+
+## Playwright options
+
+`lan-direct browser` runs `@playwright/mcp@latest`, so new Playwright releases arrive without an
+update here. Extra flags are passed straight to it:
+
+```bash
+claude mcp add playwright-split --scope user "--" npx -y lan-direct browser --headless --browser firefox
+```
+
+| Flag | Effect |
+|---|---|
+| `--playwright-version 0.0.88` | Pin a release, if a new one misbehaves |
+| `--user-data-dir <path>` | Keep logins between sessions. The default profile is in memory |
+| `--port`, `--lan-hosts` | lan-direct's own: the proxy port and extra ISP hosts |
+
+`--proxy-server`, `--cdp-endpoint`, `--endpoint` and `--extension` are refused, because each one
+takes the browser around the proxy and onto the wrong network without an error.
+
+If the server still times out on a slow machine, start Claude Code with `MCP_TIMEOUT=60000`. It
+waits 30 seconds by default.
 
 ## What's in the box
 
@@ -343,21 +439,32 @@ through the ISP — breaking exactly the sites the tunnel exists for.
 | `scripts/lan-detect.ps1` | Finds the physical adapter and **proves** the bypass works. JSON out |
 | `scripts/lan-detect.sh` | The same, for Linux and macOS — same JSON, same exit-code contract |
 | `scripts/lan-bind.mjs` | Node preload — binds the whole process. The answer for Node/Next.js |
-| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT proxy, with optional per-host routing |
+| `scripts/lan-proxy.mjs` | Dependency-free HTTP/CONNECT and SOCKS5 proxy, with optional per-host routing |
 | `scripts/lan-browser.mjs` | The MCP server — Playwright plus a proxy it starts and owns |
+| `presets/` | Country host lists for `@ru`, `@cn` and `@tr` |
+| `scripts/lan-run.mjs`, `lan-test.mjs`, `lan-hosts.mjs`, `lan-doctor.mjs` | The CLI commands of the same names |
+| `scripts/lan-socks.mjs` | SOCKS5 for the proxy |
+| `scripts/lan-watch.mjs` | Finds the new LAN IP after a network change |
+| `scripts/lan-start.mjs` | Starts the proxy for the browser and `run` |
+| `scripts/lan-playwright.mjs` | Builds the Playwright MCP command line |
+| `scripts/lan-connect.mjs` | The recipes behind `lan-direct connect` |
+| `scripts/lan-mcp.mjs` | The browser-free MCP server |
+| `scripts/lan-dns.mjs` | DNS lookups that avoid the tunnel's resolver |
 | `scripts/lan-route.mjs` | The routing rules, importable and tested. Also the library export |
-| `bin/lan-direct.mjs` | The CLI: `detect`, `proxy`, `browser`, `route`, `install-skill` |
-| `test/` | `npm test` — routing, rule parsing, the proxy, and the preload |
+| `bin/lan-direct.mjs` | The CLI: `run`, `test`, `hosts`, `doctor`, `detect`, `connect`, `mcp`, `proxy`, `browser`, `route`, `install-skill` |
+| `test/` | `npm test` — routing, rule parsing, the proxy, the preload, recipes and both MCPs' plumbing |
+| `ci/playwright-smoke.mjs` | Drives a real browser through the latest Playwright MCP |
 
 Requires Node ≥ 20.6 and `curl` (built into Windows 10+, standard elsewhere). No dependencies.
 
 ## Development
 
 ```bash
-npm test          # node:test, no install step - there are no dependencies
+npm test                        # node:test, no install step - there are no dependencies
+node ci/playwright-smoke.mjs    # real Chrome through the latest Playwright MCP, no VPN needed
 ```
 
-34 tests. The routing predicate gets the most attention because it's the only logic here
+72 tests. The routing predicate gets the most attention because it's the only logic here
 whose failure is silent — a wrong match sends traffic out the wrong physical network with no
 error and no log line. Both mutations it exists to catch are verified to fail the suite: a
 naive `endsWith` (so `evilhoosha.com` matches `hoosha.com`) and a missing loopback guard.
@@ -381,7 +488,8 @@ lan-direct, which runs fine on it. Any current 20.x or 22 is fine.
 - The `.ps1` files are deliberately pure ASCII: Windows PowerShell 5.1 reads BOM-less UTF-8 as
   ANSI, and a stray em dash breaks the parser. CI enforces this.
 - Under fake-IP DNS (sing-box, clash), pass `--dns <lanDns>`. `dns.setServers()` doesn't affect
-  `dns.lookup()`, which goes through the OS resolver the tunnel owns.
+  `dns.lookup()`, which goes through the OS resolver the tunnel owns. The Node preload takes the
+  same thing as `LAN_DNS=<lanDns>`.
 - `pkill -f lan-proxy` from Git Bash does not kill a Windows `node.exe`. Use the PowerShell
   teardown in `SKILL.md`.
 

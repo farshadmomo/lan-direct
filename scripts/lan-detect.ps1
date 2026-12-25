@@ -8,8 +8,8 @@
   Emits one JSON object on stdout. Exits 0 only when the bypass is verified working;
   otherwise exits 1 with the reason both in the JSON and on stderr.
 
-  Nothing here changes system state - it reads adapters/routes and makes two probe
-  requests.
+  Nothing here changes system state - it reads adapters/routes and makes a few
+  probe requests.
 
   NOTE: keep this file pure ASCII. Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI
   and a stray em dash will break the parser.
@@ -19,8 +19,10 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Probe = 'https://api.ipify.org',
-    [int]$TimeoutSec = 15
+    # Tried in order. More than one, because an ISP can filter any single echo service, and
+    # that must not read as a broken bypass.
+    [string[]]$Probe = @('https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://checkip.amazonaws.com'),
+    [int]$TimeoutSec = 10
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,28 +36,40 @@ function Write-Result($obj, [int]$code) {
 # --- 1. Candidate physical adapters ------------------------------------------------
 # -Physical is the clean discriminator: sing-tun, WireGuard, OpenVPN TAP, WARP and
 # Hyper-V adapters are all virtual and drop out here regardless of vendor naming.
+# Everything else is read through .NET and plain CIM: loading the NetTCPIP and DnsClient
+# modules costs about four seconds each on a slow machine, and an agent waits on this script.
+$physical = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)
+$nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+
+function Get-StdCim([string]$class) {
+    # AddressFamily 2 is IPv4.
+    @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName $class -Filter 'AddressFamily = 2' -ErrorAction SilentlyContinue)
+}
+$ipIfaces = Get-StdCim 'MSFT_NetIPInterface'
+$isV4 = { $_.AddressFamily -eq 'InterNetwork' }
+
 $candidates = @()
-foreach ($a in (Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
-    $cfg = Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue
-    if (-not $cfg) { continue }
+foreach ($a in ($physical | Where-Object { $_.Status -eq 'Up' })) {
+    $nic = $nics | Where-Object { $_.Id -eq $a.InterfaceGuid } | Select-Object -First 1
+    if (-not $nic) { continue }
+    $cfg = $nic.GetIPProperties()
 
-    $gw = $cfg.IPv4DefaultGateway | Select-Object -First 1
-    if (-not $gw -or $gw.NextHop -eq '0.0.0.0') { continue }   # no real way out, skip
+    $gw = $cfg.GatewayAddresses | ForEach-Object { $_.Address } | Where-Object $isV4 | Select-Object -First 1
+    if (-not $gw -or "$gw" -eq '0.0.0.0') { continue }          # no real way out, skip
 
-    $ip = ($cfg.IPv4Address | Select-Object -First 1).IPAddress
-    if (-not $ip -or $ip -like '169.254.*') { continue }        # APIPA, not usable
+    $ip = $cfg.UnicastAddresses | ForEach-Object { $_.Address } | Where-Object $isV4 | Select-Object -First 1
+    if (-not $ip -or "$ip" -like '169.254.*') { continue }      # APIPA, not usable
 
-    $dnsEntry = $cfg.DNSServer | Where-Object { $_.AddressFamily -eq 2 } | Select-Object -First 1
-    $iface = Get-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-             Select-Object -First 1
+    $dns = $cfg.DnsAddresses | Where-Object $isV4 | Select-Object -First 1
+    $iface = $ipIfaces | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1
 
     $candidates += [pscustomobject]@{
         adapter     = $a.Name
         description = $a.InterfaceDescription
         ifIndex     = $a.ifIndex
-        lanIp       = $ip
-        gateway     = $gw.NextHop
-        lanDns      = if ($dnsEntry) { $dnsEntry.ServerAddresses | Select-Object -First 1 } else { $null }
+        lanIp       = "$ip"
+        gateway     = "$gw"
+        lanDns      = if ($dns) { "$dns" } else { $null }
         metric      = if ($iface) { $iface.InterfaceMetric } else { 9999 }
     }
 }
@@ -70,14 +84,14 @@ if (-not $candidates) {
 $lan = $candidates | Sort-Object metric | Select-Object -First 1
 
 # --- 2. Is a tunnel actually holding the default route? -----------------------------
-$physIdx = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ifIndex)
-$tunnelIdx = Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+$physIdx = @($physical | Select-Object -ExpandProperty ifIndex)
+$tunnelIdx = Get-StdCim 'MSFT_NetRoute' |
     Where-Object { $_.DestinationPrefix -in @('0.0.0.0/0', '0.0.0.0/1', '128.0.0.0/1') -and $_.InterfaceIndex -notin $physIdx } |
     Select-Object -ExpandProperty InterfaceIndex -Unique
 
 $vpnAdapters = @()
 foreach ($i in $tunnelIdx) {
-    $n = (Get-NetAdapter -InterfaceIndex $i -ErrorAction SilentlyContinue).Name
+    $n = ($ipIfaces | Where-Object { $_.InterfaceIndex -eq $i } | Select-Object -First 1).InterfaceAlias
     if ($n) { $vpnAdapters += $n }
 }
 $tunnelActive = [bool]$vpnAdapters
@@ -87,19 +101,20 @@ $tunnelActive = [bool]$vpnAdapters
 # only meaningful inside the tunnel. A bound socket would dial a fake address.
 $fakeIpDns = $false
 try {
-    $a = Resolve-DnsName -Name 'example.com' -Type A -ErrorAction Stop |
-         Where-Object { $_.Type -eq 'A' } | Select-Object -First 1
-    if ($a -and $a.IPAddress -match '^(198\.1[89]\.|240\.)') { $fakeIpDns = $true }
+    $a = [System.Net.Dns]::GetHostAddresses('example.com') | Where-Object $isV4 | Select-Object -First 1
+    if ("$a" -match '^(198\.1[89]\.|240\.)') { $fakeIpDns = $true }
 } catch { }
 
 # --- 4. Prove it, don't infer it ----------------------------------------------------
 # curl.exe explicitly: in PowerShell 5.1 `curl` is an alias for Invoke-WebRequest.
 function Get-Egress([string[]]$extra) {
-    try {
-        $out = (& curl.exe -s --max-time $TimeoutSec @extra $Probe) -join ''
-        if ($out -match '^\d{1,3}(\.\d{1,3}){3}$') { return $out.Trim() }
-        return $null
-    } catch { return $null }
+    foreach ($url in $Probe) {
+        try {
+            $out = ((& curl.exe -s --max-time $TimeoutSec @extra $url) -join '').Trim()
+            if ($out -match '^\d{1,3}(\.\d{1,3}){3}$') { return $out }
+        } catch { }
+    }
+    return $null
 }
 
 $directEgress = Get-Egress @()
@@ -111,7 +126,7 @@ $reason = $null
 if (-not $bypassWorks) {
     # Probe failure first: with no egress IP to compare, nothing else we could say is known.
     if (-not $directEgress -or -not $lanEgress) {
-        $reason = "Egress probe failed (could not reach $Probe). Check connectivity, then re-run."
+        $reason = "Egress probe failed (could not reach $($Probe -join ', ')). Check connectivity, then re-run."
     } elseif (-not $tunnelActive) {
         $reason = "No VPN tunnel is active - traffic already egresses via '$($lan.adapter)' ($directEgress). Nothing to bypass."
     } else {

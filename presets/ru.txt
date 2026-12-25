@@ -1,0 +1,15 @@
+# Russia. Enable with:  lan-direct hosts add @ru
+# Starting point, not verified from a Russian ISP. Check a host with: lan-direct test <host>
+.ru
+.su
+.xn--p1ai
+vk.com
+userapi.com
+mycdn.me
+yandex.com
+yandex.net
+yastatic.net
+yandexcloud.net
+avito.st
+2gis.com
+habr.com

@@ -96,3 +96,11 @@ test('a malformed LAN_BIND is rejected', async () => {
   assert.notEqual(code, 0);
   assert.match(stderr, /not an IPv4 address/);
 });
+
+test('a malformed LAN_DNS is rejected', async () => {
+  const { code, stderr } = await runNode(['--import', PRELOAD, probe('baddns', '127.0.0.1', serverPort)], {
+    LAN_BIND: UNOWNED, LAN_DNS: 'nope',
+  });
+  assert.notEqual(code, 0);
+  assert.match(stderr, /LAN_DNS="nope" is not an IPv4/);
+});

@@ -121,7 +121,7 @@ if ($LanHosts) {
 Write-Host ""
 Write-Host "To route more hosts via your ISP, add them one per line to:" -ForegroundColor Cyan
 Write-Host "  $userFile"
-Write-Host "No reinstall needed - it is read each time the browser starts."
+Write-Host "No reinstall or restart needed - a running browser picks up changes."
 Write-Host ""
 Write-Host "Restart the agent to pick up the new server." -ForegroundColor Cyan
 Write-Host ""

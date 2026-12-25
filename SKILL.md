@@ -24,6 +24,31 @@ whole point of the skill - if you reach for `route add`, you have broken it (see
 
 Do not suggest disconnecting the VPN. That is the problem this skill exists to avoid.
 
+## Quick path - no browser needed
+
+```bash
+npx -y lan-direct run npm run dev  # any command over the ISP, set up and cleaned up for you
+npx -y lan-direct test <host>      # does this site need the VPN or the ISP?
+npx -y lan-direct doctor           # something is off: checks VPN, DNS, ports and setup
+```
+
+`run` covers Node and anything that reads `HTTP_PROXY`, and returns the command's exit code. Put
+`--verbose` before the command to log each host the proxy dials. A Node app binds its own
+sockets, so its calls do not appear in that log. When `run` does not fit, ask for commands:
+
+```bash
+npx -y lan-direct connect          # or: node <skill-dir>/bin/lan-direct.mjs connect
+npx -y lan-direct connect node     # one stack: run node proxy socks curl npm git ssh browser
+```
+
+It verifies the bypass live and prints ready-to-run commands with the LAN IP, paths and DNS
+already filled in. Exit 0 means verified; exit 1 prints the reason and no commands, so stop
+there. Use `--shell bash` when running commands through Git Bash on Windows. If the
+`lan_connect` MCP tool is available, it gives the same answer.
+
+Start here. Only open a browser when a page has to render. The workflow below is the same thing
+by hand, with the detail for when something does not fit.
+
 ## Workflow
 
 ### 1. Detect and verify
@@ -111,6 +136,7 @@ A leftover instance is harmless but will make the next launch fail with a port c
 | PHP CLI | libcurl reads `http_proxy` / `https_proxy` from the process env |
 | Node (incl. Next.js) | **not the proxy** - use the `lan-bind.mjs` preload, see below |
 | PHP under Apache/XAMPP | see below - the service does not inherit your shell |
+| Databases and other raw TCP | SOCKS5 on the same proxy port: `socks5h://127.0.0.1:8899` |
 | curl, wget, npm, ssh, git | skip the proxy, bind directly (see **Direct binding** below) |
 
 ### Node - use the preload, not the proxy
@@ -134,6 +160,8 @@ LAN_BIND=<lanIp> NODE_OPTIONS="--import file:///<skill-dir>/scripts/lan-bind.mjs
 URL on Windows; a bare Windows path with backslashes fails.
 
 `NODE_OPTIONS` propagates to forked workers, so it covers Next.js and Vite dev servers.
+
+With `fakeIpDns: true`, also set `LAN_DNS=<lanDns>`, or bound sockets dial placeholder addresses.
 
 This reaches native `fetch`, the `openai` SDK, axios, node-fetch, got and plain
 `http`/`https` at once - no dependency, no proxy process, no `HTTP_PROXY` needed. It skips
@@ -184,9 +212,11 @@ reinstall: `lan-hosts.txt` in the skill directory (shipped defaults, replaced on
 `~/.lan-direct-hosts` (the user's own, never overwritten), and `--lan-hosts a,b` at launch.
 One rule per line, `#` comments allowed, suffix matching.
 
-When a user wants another host routed via the ISP, append a line to `~/.lan-direct-hosts` and
-tell them to restart the browser - do not edit `lan-hosts.txt`, which the next update will
-overwrite.
+When a user wants another host routed via the ISP, run `lan-direct hosts add <host>`. It edits
+`~/.lan-direct-hosts`, and a running browser picks it up without a restart. Do not edit
+`lan-hosts.txt`, which the next update will overwrite. `lan-direct hosts add @ru` adds a country
+list (`@ru`, `@cn`, `@tr`; `@ir` is on by default). If unsure which path a site needs, run
+`lan-direct test <host>` first.
 
 If the user asks to register it by hand, **quote the `--` separator**. On Windows `claude`
 resolves to `claude.ps1`, and PowerShell's parameter binder strips a bare `--` before the
@@ -214,6 +244,11 @@ site not loading - a wrong rule and a down site look identical from the outside.
 The server detects the LAN IP, refuses to start if `lan-detect` says the bypass is broken,
 reuses an existing proxy if one is already listening, and shuts down what it started when the
 MCP exits. Its own logs go to stderr; stdout is left clean for JSON-RPC.
+
+Other flags are passed to Playwright as they are (`--headless`, `--browser firefox`,
+`--user-data-dir <path>` to keep a login). `--playwright-version <v>` pins a release if the latest
+one misbehaves. `--proxy-server`, `--cdp-endpoint`, `--endpoint` and `--extension` are refused
+because they would take the browser around the proxy.
 
 It uses **port 8900**, deliberately not the 8899 used for backend testing above. Reuse is by
 port alone, so sharing the number would let a bind-everything backend proxy silently capture
@@ -262,9 +297,10 @@ else in this skill stays unprivileged and process-scoped.
 
 **`fakeIpDns: true`.** The OS resolver is returning `198.18.x.x` placeholders that only
 mean something inside the tunnel. Pass `--dns <lanDns>` to the proxy so it resolves through
-the LAN's own DNS.
+the LAN's own DNS, or set `LAN_DNS=<lanDns>` for the Node preload.
 
-**Egress probe returns nothing.** No connectivity to the probe host. Check the link, re-run.
+**Egress probe returns nothing.** None of the three probe hosts answered. Check the link, re-run,
+or pass another plain-text IP service with `-Probe <url>` (`--probe <url>` on Linux/macOS).
 
 ### Escape hatch
 

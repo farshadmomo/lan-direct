@@ -5,6 +5,9 @@
  *   LAN_BIND=192.168.1.20 node --import ./lan-bind.mjs app.js
  *   LAN_BIND=192.168.1.20 NODE_OPTIONS="--import file:///abs/path/lan-bind.mjs" npm run dev
  *
+ * Under fake-IP DNS (lan-detect says fakeIpDns: true) also set LAN_DNS=<lanDns>, or bound
+ * sockets dial placeholder addresses that only exist inside the tunnel.
+ *
  * Why this exists: Node's native fetch runs on the built-in undici, which ignores
  * HTTP_PROXY on Node <= 23 (NODE_USE_ENV_PROXY is Node >= 24) and accepts no https.Agent.
  * Patching the public net/tls modules reaches it, because the bundled undici opens its
@@ -19,6 +22,8 @@
  */
 import net from 'node:net';
 import tls from 'node:tls';
+import { lanLookup } from './lan-dns.mjs';
+import { followAdapter } from './lan-watch.mjs';
 
 const LOCAL = process.env.LAN_BIND;
 if (!LOCAL) {
@@ -32,7 +37,15 @@ if (!net.isIPv4(LOCAL)) {
 }
 
 // localAddress is IPv4, so don't let Node race an IPv6 connection alongside it.
-const BIND = { localAddress: LOCAL, family: 4, autoSelectFamily: false };
+const BIND = { family: 4, autoSelectFamily: false };
+// A long-running dev server outlives a Wi-Fi change, so ask for the address at each connect.
+const source = followAdapter(LOCAL);
+
+const DNS_SERVER = process.env.LAN_DNS;
+if (DNS_SERVER) {
+  if (!net.isIPv4(DNS_SERVER)) throw new Error(`lan-bind: LAN_DNS="${DNS_SERVER}" is not an IPv4 address.`);
+  BIND.lookup = lanLookup(DNS_SERVER);
+}
 
 /**
  * Never bind when dialling loopback: a socket sourced from the LAN IP cannot reach
@@ -55,7 +68,7 @@ for (const mod of [net, tls]) {
     const opts = args[0];
     // Skip IPC sockets (opts.path) and anything aimed at loopback.
     if (opts && typeof opts === 'object' && !opts.path && !isLoopback(opts.host)) {
-      args[0] = { ...opts, ...BIND };
+      args[0] = { ...opts, ...BIND, localAddress: source() };
     }
     return original.apply(this, args);
   };

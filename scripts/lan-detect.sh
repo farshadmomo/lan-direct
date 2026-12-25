@@ -7,14 +7,16 @@
 # Emits one JSON object on stdout with the same keys as lan-detect.ps1, and exits 0 only
 # when the bypass is verified working; otherwise exits 1 with the reason in the JSON and
 # on stderr. Nothing here changes system state - it reads interfaces and routes, and makes
-# two probe requests.
+# a few probe requests.
 #
 #   ./lan-detect.sh [--probe URL] [--timeout SECONDS]
 
 set -u
 
-PROBE='https://api.ipify.org'
-TIMEOUT=15
+# Tried in order. More than one, because an ISP can filter any single echo service, and that
+# must not read as a broken bypass.
+PROBE='https://api.ipify.org https://ipv4.icanhazip.com https://checkip.amazonaws.com'
+TIMEOUT=10
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -216,12 +218,15 @@ case "$resolved" in 198.18.*|198.19.*|240.*) FAKE_IP_DNS=1 ;; esac
 
 # --- 4. Prove it, don't infer it ------------------------------------------------------
 egress() {
-  local out
-  out="$(curl -s --max-time "$TIMEOUT" "$@" "$PROBE" 2>/dev/null | tr -d '\r\n ')"
-  case "$out" in
-    [0-9]*.[0-9]*.[0-9]*.[0-9]*) printf '%s' "$out" ;;
-    *) printf '' ;;
-  esac
+  local out url
+  # shellcheck disable=SC2086  # deliberate word split: one URL per word
+  for url in $PROBE; do
+    out="$(curl -s --max-time "$TIMEOUT" "$@" "$url" 2>/dev/null | tr -d '\r\n ')"
+    if printf '%s' "$out" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+      printf '%s' "$out"
+      return
+    fi
+  done
 }
 
 DIRECT_EGRESS="$(egress)"

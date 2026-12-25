@@ -1,0 +1,32 @@
+name: playwright
+
+# The browser MCP runs whatever @playwright/mcp@latest is that day, so a Playwright release can
+# break it with no commit here. This drives a real browser through it on every change, and
+# weekly so a new release is noticed.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]   # both ship Chrome
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 'lts/*'
+      - run: node ci/playwright-smoke.mjs

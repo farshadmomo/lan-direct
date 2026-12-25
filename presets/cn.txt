@@ -1,0 +1,36 @@
+# Mainland China. Enable with:  lan-direct hosts add @cn
+# Starting point, not verified from a Chinese ISP. Check a host with: lan-direct test <host>
+.cn
+.xn--fiqs8s
+.xn--fiqz9s
+baidu.com
+bdstatic.com
+qq.com
+gtimg.com
+myqcloud.com
+taobao.com
+tmall.com
+alicdn.com
+alipay.com
+alipayobjects.com
+aliyun.com
+aliyuncs.com
+amap.com
+jd.com
+360buyimg.com
+bilibili.com
+hdslb.com
+zhihu.com
+zhimg.com
+weibo.com
+douyin.com
+163.com
+126.net
+csdn.net
+gitee.com
+meituan.com
+dianping.com
+ctrip.com
+xiaohongshu.com
+xhscdn.com
+pinduoduo.com
